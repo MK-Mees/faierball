@@ -446,3 +446,20 @@ button:active:not(:disabled) { transform: scale(.97); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---------- Chat background ---------- */
+.chat-bg { position: absolute; inset: 0; overflow: hidden; pointer-events: none; display: flex; align-items: center; justify-content: center; }
+.chat-bg i { background: center / cover no-repeat; }
+.chat-bg.image i { position: absolute; inset: 0; }
+.chat-bg.ball i { width: min(70%, 70vh); aspect-ratio: 1; border-radius: 50%; animation: spin 40s linear infinite; }
+.term-wrap { position: relative; }
+.term-wrap .xterm .xterm-viewport { background-color: transparent; } /* xterm.css makes it black, the theme color is on another layer */
+@keyframes spin { to { transform: rotate(360deg); } }
+.bg-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+#bg-modes { display: flex; gap: 6px; }
+#bg-modes button { background: transparent; border-color: var(--line); color: var(--muted); }
+#bg-modes button:hover { background: var(--hover); }
+#bg-modes button.on { border-color: var(--accent); color: var(--fg); }
+.range { display: flex; align-items: center; gap: 12px; color: var(--fg); }
+.modal-body .range input { flex: 1; max-width: 320px; padding: 0; border: 0; background: none; accent-color: var(--accent); }
+.range output { width: 40px; }

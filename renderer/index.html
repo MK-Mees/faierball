@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' https://avatars.githubusercontent.com" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' blob: https://avatars.githubusercontent.com" />
   <title>fAIerball</title>
   <link rel="stylesheet" href="../node_modules/@xterm/xterm/css/xterm.css" />
   <link rel="stylesheet" href="styles.css" />
@@ -125,6 +125,20 @@
           <div class="presets" id="presets"></div>
         </div>
         <div class="colors" id="colors"></div>
+
+        <h4>Chat background</h4>
+        <div class="bg-row">
+          <div id="bg-modes">
+            <button type="button" data-bg="ball">Spinning fAIerball</button>
+            <button type="button" data-bg="image">Own picture</button>
+            <button type="button" data-bg="none">None</button>
+          </div>
+          <button type="button" id="bg-pick" class="ghost">Choose another picture…</button>
+        </div>
+        <label id="bg-range">Transparency
+          <span class="range"><input type="range" id="bg-transparency" min="0" max="100" /><output id="bg-value"></output></span>
+        </label>
+        <div class="error" id="bg-error"></div>
 
         <label>Prompt for "Pick up with Claude"
           <textarea name="issuePrompt" rows="3" spellcheck="false"></textarea>
@@ -295,6 +309,7 @@
   <script src="../node_modules/@xterm/addon-web-links/lib/addon-web-links.js"></script>
   <script src="../lib/i18n.js"></script>
   <script src="themes.js"></script>
+  <script src="background.js"></script>
   <script src="renderer.js"></script>
   <script src="changes.js"></script>
   <script src="issues.js"></script>

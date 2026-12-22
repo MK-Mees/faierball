@@ -11,6 +11,8 @@ contextBridge.exposeInMainWorld('api', {
   getSettings: () => ipcRenderer.invoke('settings:get'),
   setSettings: (patch) => ipcRenderer.invoke('settings:set', patch),
   pickDir: (start) => ipcRenderer.invoke('dialog:pickDir', start),
+  pickBackground: () => ipcRenderer.invoke('background:pick'),
+  readBackground: (name) => ipcRenderer.invoke('background:read', name),
   ghRepo: (dir) => ipcRenderer.invoke('gh:repo', dir),
   ghList: (full, state) => ipcRenderer.invoke('gh:list', full, state),
   ghIssue: (full, number) => ipcRenderer.invoke('gh:issue', full, number),

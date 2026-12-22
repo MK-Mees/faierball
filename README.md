@@ -29,6 +29,7 @@
 - **GitHub-issues live.** Zie de issues en PR's van het project waar je mee bezig bent, en pak er een op met één klik: Claude krijgt het issue meteen als opdracht.
 - **Thema's.** Nacht, Vuur, Bos, Oceaan en Licht, of kies je eigen kleuren.
 - **Engels of Nederlands.** De app start in het Engels; kies je taal in ⚙ Settings.
+- **Achtergrond in de chat.** Een draaiende fAIerball of je eigen foto, zo doorzichtig als je wilt.
 - **Werkt zichzelf bij.** Nieuwe versies worden automatisch gedownload.
 
 ## Installeren

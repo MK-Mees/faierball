@@ -8,6 +8,7 @@ const { execFile } = require('child_process');
 const claudeHooks = require('./lib/claude-hooks');
 const gitInfo = require('./lib/git');
 const projects = require('./lib/projects');
+const background = require('./lib/background');
 const { tr, setLang, LANGS } = require('./lib/i18n');
 
 // ---------- Settings ----------
@@ -29,6 +30,7 @@ const DEFAULTS = {
   hideHeavy: false, // hide node_modules & vendor in the tree
   notify: true, // Windows notification when Claude is done or needs input
   restore: true, // reopen the tabs of last time and resume Claude
+  background: background.normalize({}), // behind the Claude chats: spinning ball, own picture or none
   splash: true, // play the fAIerball gif on startup
   theme: { preset: 'nacht', colors: {} }, // colors: overrides/resolved colors (see renderer/themes.js)
   issuePrompt: ISSUE_PROMPT.en,
@@ -191,6 +193,7 @@ ipcMain.handle('settings:set', async (_e, patch) => {
     next.theme = { preset: String(patch.theme.preset || 'nacht').slice(0, 20), colors };
     if (win && colors.bg) win.setBackgroundColor(colors.bg);
   }
+  if (patch.background && typeof patch.background === 'object') next.background = background.normalize(patch.background);
   if (patch.onboarded !== undefined) next.onboarded = !!patch.onboarded;
   if (typeof patch.issuePrompt === 'string') next.issuePrompt = patch.issuePrompt.trim() || DEFAULTS.issuePrompt;
   if (LANGS.includes(patch.language)) next.language = patch.language;
@@ -199,12 +202,20 @@ ipcMain.handle('settings:set', async (_e, patch) => {
   watchRoot();
   await fs.mkdir(path.dirname(SETTINGS_FILE()), { recursive: true });
   await fs.writeFile(SETTINGS_FILE(), JSON.stringify(settings, null, 2));
+  if (patch.background) await background.clean(BACKGROUNDS(), settings.background.image);
   return settings;
 });
 ipcMain.handle('dialog:pickDir', async (_e, start) => {
   const r = await dialog.showOpenDialog(win, { properties: ['openDirectory'], defaultPath: start || settings.root });
   return r.canceled ? null : r.filePaths[0];
 });
+
+const BACKGROUNDS = () => path.join(app.getPath('userData'), 'backgrounds');
+ipcMain.handle('background:pick', async () => {
+  const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: tr('Pictures'), extensions: background.EXTENSIONS }] });
+  return r.canceled ? null : background.add(BACKGROUNDS(), r.filePaths[0]);
+});
+ipcMain.handle('background:read', (_e, name) => background.read(BACKGROUNDS(), String(name)));
 
 ipcMain.handle('fs:list', async (_e, dir) => {
   if (!inside(dir)) throw new Error(tr('Outside the projects folder'));

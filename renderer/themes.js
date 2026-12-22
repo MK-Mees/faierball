@@ -74,11 +74,12 @@ function luminance(hex) {
 
 let currentTheme = { preset: 'nacht', colors: { ...PRESETS.nacht.c } };
 
-function termTheme(theme = currentTheme) {
+/** see-through: for Claude tabs, which have a background behind the text */
+function termTheme(theme = currentTheme, seeThrough = false) {
   const c = resolveColors(theme);
   const base = (PRESETS[theme?.preset] || PRESETS.nacht).t;
   return {
-    background: c.panel, foreground: c.fg, cursor: c.fg, cursorAccent: c.panel,
+    background: c.panel + (seeThrough ? '00' : ''), foreground: c.fg, cursor: c.fg, cursorAccent: c.panel,
     selectionBackground: c.sel,
     black: base.black, red: c.red, green: c.green, yellow: base.yellow, blue: c.blue, magenta: c.purple, cyan: base.cyan, white: base.white,
     brightBlack: base.brightBlack, brightRed: c.red, brightGreen: c.green, brightYellow: base.yellow, brightBlue: c.blue,
@@ -95,7 +96,6 @@ function applyTheme(theme) {
   root.setProperty('--on-accent', luminance(c.accent) > 0.4 ? '#16161e' : '#ffffff');
   document.documentElement.classList.toggle('light', luminance(c.panel) > 0.5);
   if (typeof tabs !== 'undefined') {
-    const tt = termTheme(currentTheme);
-    tabs.forEach((t) => { if (t.term) t.term.options.theme = tt; });
+    tabs.forEach((t) => { if (t.term) t.term.options.theme = termTheme(currentTheme, t.command === undefined); });
   }
 }

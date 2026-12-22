@@ -551,6 +551,7 @@ async function openTerminal(cwd, command, opts = {}) {
   const view = document.createElement('div');
   const wrap = document.createElement('div');
   wrap.className = 'term-wrap';
+  if (command === undefined) view.appendChild(chatBackground());
   view.appendChild(wrap);
   const project = projectOf(cwd);
   const sub = cwd.length > project.length ? cwd.slice(project.length + 1) : '';
@@ -572,7 +573,8 @@ async function openTerminal(cwd, command, opts = {}) {
 
   const term = new Terminal({
     fontFamily: '"Cascadia Mono", "Cascadia Code", Consolas, monospace',
-    fontSize: SETTINGS.fontSize || 13, lineHeight: 1.1, cursorBlink: true, scrollback: 10000, theme: termTheme(), allowProposedApi: true,
+    fontSize: SETTINGS.fontSize || 13, lineHeight: 1.1, cursorBlink: true, scrollback: 10000, theme: termTheme(undefined, command === undefined),
+    allowTransparency: command === undefined, allowProposedApi: true,
   });
   const fit = new FitAddon.FitAddon();
   term.loadAddon(fit);
@@ -903,6 +905,7 @@ function fillForm(s) {
   formTheme.custom = presetFor(formTheme.colors) === 'eigen';
   renderThemeForm();
   applyTheme(formTheme);
+  fillBgForm(s.background);
 }
 
 // ----- color editor (live preview) -----
@@ -963,7 +966,7 @@ async function openSettings() {
 
 function closeSettings(restoreFocus = true, revertTheme = true) {
   settingsEl.hidden = true;
-  if (revertTheme) applyTheme(SETTINGS.theme); // undo live preview
+  if (revertTheme) { applyTheme(SETTINGS.theme); applyBackground(SETTINGS.background); } // undo live preview
   if (restoreFocus) setFocus(focusBeforeSettings);
 }
 
@@ -988,6 +991,7 @@ async function applySettings(s, prev) {
   SETTINGS = s;
   applyLanguage(s.language);
   applyTheme(s.theme);
+  applyBackground(s.background);
   tabs.forEach((t) => {
     if (t.term && t.term.options.fontSize !== s.fontSize) {
       t.term.options.fontSize = s.fontSize;
@@ -1030,6 +1034,7 @@ form.addEventListener('submit', async (e) => {
       notify: form.notify.checked,
       restore: form.restore.checked,
       theme: { preset: formTheme.preset, custom: !!formTheme.custom, colors: formTheme.colors },
+      background: formBg,
     });
     closeSettings(true, false);
     await applySettings({ ...s, defaults: prev.defaults }, prev);
@@ -1057,6 +1062,7 @@ async function startWorkspace() {
   SETTINGS = await api.getSettings();
   applyLanguage(SETTINGS.language);
   applyTheme(SETTINGS.theme);
+  await applyBackground(SETTINGS.background);
   api.version().then((v) => { $('#app-version').textContent = 'fAIerball v' + v; $('#empty-version').textContent = 'v' + v; });
   ROOT = await api.root();
   if (!SETTINGS.onboarded || !ROOT) { window.showWelcome(); return; }
