@@ -5,7 +5,7 @@
 //   npm run release major      → 1.0.0 → 2.0.0
 //   npm run release current    → publish the version that is in package.json now (no bump)
 //
-// Needs: a clean git tree and `gh auth login` (the GitHub token is taken from the gh CLI).
+// Needs: a clean git tree and `gh auth login`.
 const { execSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
@@ -42,6 +42,16 @@ const v = version();
 console.log(`\n🔥 fAIerball v${v} bouwen en publiceren…\n`);
 sh('git push');
 sh(`git push origin v${v}`); // the GitHub release needs the tag to exist remotely
-sh('npx electron-builder --win nsis --x64 --publish always', { env: { ...process.env, GH_TOKEN: token } });
+// Build locally, then upload with the gh CLI (more reliable for the ~125 MB installer than electron-builder's uploader).
+for (const f of fs.existsSync(path.join(root, 'dist')) ? fs.readdirSync(path.join(root, 'dist')) : []) {
+  if (/^fAIerball-Setup-.*\.(exe|blockmap)$|^latest\.yml$/.test(f)) fs.rmSync(path.join(root, 'dist', f));
+}
+sh('npx electron-builder --win nsis --x64 --publish never');
+const files = [`fAIerball-Setup-${v}.exe`, `fAIerball-Setup-${v}.exe.blockmap`, 'latest.yml'].map((f) => `"dist/${f}"`).join(' ');
+const env = { ...process.env, GH_TOKEN: token };
+let exists = true;
+try { out(`gh release view v${v} -R MK-Mees/faierball --json tagName`); } catch { exists = false; }
+if (exists) sh(`gh release upload v${v} ${files} --clobber -R MK-Mees/faierball`, { env });
+else sh(`gh release create v${v} ${files} --title "fAIerball ${v}" --generate-notes -R MK-Mees/faierball`, { env });
 console.log(`\n✓ v${v} staat online: https://github.com/MK-Mees/faierball/releases/tag/v${v}`);
 console.log('  Geïnstalleerde apps werken zichzelf bij bij de volgende start.');
