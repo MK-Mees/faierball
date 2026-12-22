@@ -214,6 +214,17 @@ textarea.editor { flex: 1; resize: none; border: 0; outline: none; background: v
 #iss-status:empty { display: none; }
 
 #iss-detail { user-select: text; }
+.d-merge { margin: 8px 12px; padding: 9px 11px; display: grid; gap: 8px; font-size: 12px; line-height: 1.45;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; user-select: none; }
+.d-merge[hidden] { display: none; }
+.d-merge code { overflow-wrap: anywhere; }
+.d-merge .good { color: var(--green); }
+.m-info { display: flex; flex-wrap: wrap; gap: 4px 12px; justify-content: space-between; }
+.m-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.m-row .spacer { flex: 1; }
+.m-row select { background: var(--side); color: var(--fg); border: 1px solid var(--line); border-radius: 5px; padding: 4px 6px; font: inherit; }
+.m-row .merge { background: var(--green); color: var(--bg); font-weight: 600; padding: 4px 16px; }
+.m-row .merge:disabled { background: var(--line); color: var(--muted); cursor: default; }
 .d-bar { position: sticky; top: 0; display: flex; gap: 6px; padding: 8px; background: var(--side); border-bottom: 1px solid var(--line); z-index: 1; }
 .d-bar button { font-size: 12px; padding: 4px 10px; }
 .d-bar .spacer { flex: 1; }

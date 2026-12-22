@@ -355,27 +355,36 @@ async function token() {
 }
 
 const etagCache = new Map(); // url -> { etag, data }
+const ghHeaders = async () => ({
+  Authorization: 'Bearer ' + (await token()),
+  Accept: 'application/vnd.github+json',
+  'X-GitHub-Api-Version': '2022-11-28',
+  'User-Agent': 'faierball',
+});
+async function ghError(r) {
+  if (r.status === 401) ghToken = null;
+  const body = await r.json().catch(() => ({}));
+  return new Error(`GitHub ${r.status}: ${body.message || r.statusText}`);
+}
+
 async function ghApi(apiPath) {
   const url = 'https://api.github.com/' + apiPath;
-  const headers = {
-    Authorization: 'Bearer ' + (await token()),
-    Accept: 'application/vnd.github+json',
-    'X-GitHub-Api-Version': '2022-11-28',
-    'User-Agent': 'faierball',
-  };
+  const headers = await ghHeaders();
   const cached = etagCache.get(url);
   if (cached) headers['If-None-Match'] = cached.etag; // 304s don't count against the rate limit
   const r = await fetch(url, { headers });
   if (r.status === 304 && cached) return { data: cached.data, changed: false };
-  if (r.status === 401) ghToken = null;
-  if (!r.ok) {
-    const body = await r.json().catch(() => ({}));
-    throw new Error(`GitHub ${r.status}: ${body.message || r.statusText}`);
-  }
+  if (!r.ok) throw await ghError(r);
   const data = await r.json();
   const etag = r.headers.get('etag');
   if (etag) etagCache.set(url, { etag, data });
   return { data, changed: true };
+}
+
+/** Change something on GitHub. */
+async function ghSend(method, apiPath, body) {
+  const r = await fetch('https://api.github.com/' + apiPath, { method, headers: await ghHeaders(), body: body && JSON.stringify(body) });
+  if (!r.ok) throw await ghError(r);
 }
 
 const repoCache = new Map(); // dir -> {owner, repo} | null
@@ -420,6 +429,50 @@ ipcMain.handle('gh:issue', async (_e, full, number) => {
     commentList: comments.data.map((c) => ({ user: c.user?.login, avatar: c.user?.avatar_url, body: c.body || '', created: c.created_at })),
     changed: issue.changed || comments.changed,
   };
+});
+
+const METHODS = ['merge', 'squash', 'rebase'];
+const checkRepo = (full) => { if (!/^[\w.-]+\/[\w.-]+$/.test(full)) throw new Error(tr('Invalid repo')); };
+const pull = async (full, n) => (await ghApi(`repos/${full}/pulls/${n}`)).data;
+
+/** Can this pull request be merged, how, and what do its checks say? */
+ipcMain.handle('gh:pull', async (_e, full, number) => {
+  checkRepo(full);
+  const [p, repo] = await Promise.all([pull(full, parseInt(number, 10)), ghApi('repos/' + full).then((r) => r.data)]);
+  // Actions etc. report check runs, older services a commit status. Not every token may read them.
+  const [runs, statuses] = await Promise.all([
+    ghApi(`repos/${full}/commits/${p.head.sha}/check-runs?per_page=100`).then((r) => r.data.check_runs, () => []),
+    ghApi(`repos/${full}/commits/${p.head.sha}/status?per_page=100`).then((r) => r.data.statuses, () => []),
+  ]);
+  const results = [
+    ...runs.map((c) => (c.status !== 'completed' ? 'pending' : ['success', 'neutral', 'skipped'].includes(c.conclusion) ? 'ok' : 'failed')),
+    ...statuses.map((s) => ({ success: 'ok', pending: 'pending' }[s.state] || 'failed')),
+  ];
+  const count = (k) => results.filter((r) => r === k).length;
+  const ownBranch = p.head.repo?.full_name === p.base.repo.full_name && p.head.ref !== repo.default_branch;
+  return {
+    open: p.state === 'open', draft: !!p.draft, sha: p.head.sha, head: p.head.ref, base: p.base.ref,
+    mergeable: p.mergeable, // null while GitHub is still working it out
+    state: p.mergeable_state,
+    canPush: !!repo.permissions?.push && !repo.archived,
+    methods: METHODS.filter((m) => repo[`allow_${m === 'merge' ? 'merge_commit' : m + '_merge'}`] !== false),
+    canDelete: ownBranch && !repo.delete_branch_on_merge,
+    checks: { total: results.length, ok: count('ok'), failed: count('failed'), pending: count('pending') },
+  };
+});
+
+/** `sha` is the commit the user was looking at: GitHub refuses when something was pushed since. */
+ipcMain.handle('gh:merge', async (_e, full, number, { method, sha, deleteBranch }) => {
+  checkRepo(full);
+  if (!METHODS.includes(method) || !/^[0-9a-f]{40,64}$/.test(sha)) throw new Error('Invalid merge request');
+  const n = parseInt(number, 10);
+  const p = deleteBranch ? await pull(full, n) : null;
+  await ghSend('PUT', `repos/${full}/pulls/${n}/merge`, { merge_method: method, sha });
+  if (!p || p.head.repo?.full_name !== p.base.repo.full_name || p.head.ref === p.base.repo.default_branch) return { warning: '' };
+  try {
+    await ghSend('DELETE', `repos/${full}/git/refs/heads/${p.head.ref.split('/').map(encodeURIComponent).join('/')}`);
+    return { warning: '' };
+  } catch (e) { return { warning: tr('Merged, but the branch could not be deleted: {error}', { error: e.message }) }; }
 });
 
 let meLogin = null;

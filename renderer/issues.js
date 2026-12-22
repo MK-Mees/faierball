@@ -1,4 +1,4 @@
-/* global api, $, tr, I18N, fadeIn, tabs, activeTab, visible, selIdx, focusSide, ROOT, SETTINGS, projectOf, openTerminal, activateTab, setFocus */
+/* global api, $, tr, ask, flash, I18N, fadeIn, tabs, activeTab, visible, selIdx, focusSide, ROOT, SETTINGS, projectOf, openTerminal, activateTab, setFocus */
 // Issues / PR panel: live GitHub issues for the project in context.
 (() => {
   const POLL_MS = 20000;
@@ -19,6 +19,7 @@
     kind: 'issues', sel: 0, detail: null, me: null, lastUpdated: null,
     seen: new Map(), // repo|state -> Map(number -> updated)
     fresh: new Set(), // numbers changed since previous poll
+    merge: null, // {number, data?, error?, busy?} of the pull request in view
   };
   let seq = 0;
 
@@ -142,11 +143,112 @@
       if (silent && st.detail && !d.changed) return;
       const scroll = detailEl.scrollTop;
       st.detail = d;
+      if (st.merge?.number !== d.number) st.merge = null;
       renderDetail();
       if (silent) detailEl.scrollTop = scroll;
+      else loadMerge();
     } catch (e) {
       if (!silent) detailEl.innerHTML = `<div class="iss-empty err">${esc(e.message)}</div>`;
     }
+  }
+
+  // ---------- merging ----------
+  const METHODS = { merge: 'Merge commit', squash: 'Squash and merge', rebase: 'Rebase and merge' };
+  const clean = (e) => e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+  const mergeMethod = (d) => { const m = localStorage.getItem('mergeMethod'); return d.methods.includes(m) ? m : d.methods[0]; };
+  const mergeDelete = (d) => d.canDelete && localStorage.getItem('mergeDelete') === '1';
+
+  async function loadMerge(tries = 0) {
+    const d = st.detail;
+    if (!d?.isPR || d.state !== 'open' || st.merge?.busy) return;
+    const my = seq;
+    const still = () => my === seq && st.detail?.number === d.number && !st.merge?.busy;
+    try {
+      const data = await api.ghPull(st.repo.full, d.number);
+      if (!still()) return;
+      st.merge = { number: d.number, data };
+      if (data.open && data.mergeable === null && tries < 5) setTimeout(() => still() && loadMerge(tries + 1), 2000);
+    } catch (e) {
+      if (!still()) return;
+      st.merge = { number: d.number, error: clean(e) };
+    }
+    renderMerge();
+  }
+
+  /** What stands in the way of merging? '' = nothing. */
+  function mergeBlock(d) {
+    if (!d.canPush) return tr('You do not have permission to merge in this repo.');
+    if (d.draft) return tr('This is still a draft.');
+    if (d.mergeable === null) return tr('GitHub is checking whether this can be merged…');
+    if (!d.mergeable || d.state === 'dirty') return tr('There are conflicts with {base}. Resolve those first.', { base: d.base });
+    if (d.state === 'behind') return tr('The branch is behind {base}. Update it first.', { base: d.base });
+    if (d.state === 'blocked') return tr('The rules of this repo do not allow merging yet, for example because a review or check is missing.');
+    return '';
+  }
+  function checksText({ total, ok, failed, pending }) {
+    if (!total) return '';
+    if (failed) return `<span class="err">✗ ${tr('{n} of {total} checks failed', { n: failed, total })}</span>`;
+    if (pending) return `<span>⏳ ${tr('{n} of {total} checks still running', { n: pending, total })}</span>`;
+    return `<span class="good">✓ ${tr('All {n} checks passed', { n: ok })}</span>`;
+  }
+
+  function renderMerge() {
+    const el = detailEl.querySelector('.d-merge');
+    if (!el) return;
+    const { data: d, error, busy } = st.merge || {};
+    let html;
+    if (error) html = `<span class="err">${esc(error)}</span>`;
+    else if (!d) html = `<span class="muted">${tr('Loading…')}</span>`;
+    else if (!d.open) html = '';
+    else {
+      const block = mergeBlock(d);
+      const method = mergeMethod(d);
+      html = `<div class="m-info"><span><code>${esc(d.head)}</code> → <code>${esc(d.base)}</code></span>${checksText(d.checks)}</div>
+        ${block ? `<div class="muted">${esc(block)}</div>` : ''}
+        ${d.canPush && !d.draft ? `<div class="m-row">
+          <select data-m="method" ${busy ? 'disabled' : ''}>${d.methods.map((m) => `<option value="${m}" ${m === method ? 'selected' : ''}>${tr(METHODS[m])}</option>`).join('')}</select>
+          ${d.canDelete ? `<label class="mine"><input type="checkbox" data-m="delete" ${mergeDelete(d) ? 'checked' : ''} ${busy ? 'disabled' : ''} /> ${tr('Delete branch')}</label>` : ''}
+          <span class="spacer"></span>
+          <button data-act="merge" class="merge" title="(M)" ${block || busy ? 'disabled' : ''}>${busy ? tr('Merging…') : 'Merge'}</button>
+        </div>` : ''}`;
+    }
+    if (el.dataset.html === html) return; // keeps an open dropdown open while polling
+    el.dataset.html = html;
+    el.innerHTML = html;
+    el.hidden = !html;
+  }
+
+  async function merge() {
+    const m = st.merge;
+    const d = m?.data;
+    const pr = st.detail;
+    if (!d?.open || m.busy || m.number !== pr?.number || mergeBlock(d)) return;
+    const full = st.repo.full;
+    const my = seq;
+    const opts = { method: mergeMethod(d), sha: d.sha, deleteBranch: mergeDelete(d) };
+    const body = [
+      pr.title,
+      `${d.head} → ${d.base} · ${tr(METHODS[opts.method])}`,
+      d.checks.failed && '⚠ ' + tr('{n} of {total} checks failed', { n: d.checks.failed, total: d.checks.total }),
+      d.checks.pending && '⚠ ' + tr('{n} of {total} checks still running', { n: d.checks.pending, total: d.checks.total }),
+      opts.deleteBranch && tr('The branch {name} will be deleted from GitHub.', { name: d.head }),
+    ].filter(Boolean).join('\n');
+    if (!(await ask({ title: tr('Merge pull request #{number}?', { number: pr.number }), body, ok: 'Merge' }))) return;
+    m.busy = true;
+    if (st.merge !== m && st.merge?.number === m.number) st.merge = m; // polled while the question was open
+    renderMerge();
+    let error = '';
+    try {
+      const { warning } = await api.ghMerge(full, pr.number, opts);
+      flash(warning || tr('Pull request #{number} has been merged 🎉', { number: pr.number }));
+    } catch (e) { error = clean(e); }
+    m.busy = false;
+    if (my !== seq) return; // another project by now
+    if (st.detail?.number === pr.number) {
+      if (error) { st.merge = { number: pr.number, error }; renderMerge(); return; } // the next poll brings the button back
+      await loadDetail(pr.number);
+    }
+    if (!error) loadList();
   }
 
   // ---------- rendering ----------
@@ -217,12 +319,14 @@
         ${d.labels.length ? `<div class="lbls">${d.labels.map(labelHtml).join('')}</div>` : ''}
         ${d.assignees.length ? `<div class="iss-meta">${tr('Assigned to:')} ${d.assignees.map((a) => `${avatar(a.avatar)} ${esc(a.login)}`).join(', ')}</div>` : ''}
       </div>
+      ${d.isPR && d.state === 'open' ? '<div class="d-merge"></div>' : ''}
       <div class="md">${md(d.body)}</div>
       ${d.commentList.map((c) => `
         <div class="cmt">
           <div class="cmt-head">${avatar(c.avatar)} <b>${esc(c.user)}</b> <span class="muted">${ago(c.created)}</span></div>
           <div class="md">${md(c.body)}</div>
         </div>`).join('')}`;
+    renderMerge();
   }
 
   function showDetail() { listEl.hidden = true; detailEl.hidden = false; detailEl.focus(); }
@@ -286,6 +390,11 @@
     if (act === 'back') showList();
     else if (act === 'github') api.openExternal(st.detail.url);
     else if (act === 'pick') pickUp(st.detail);
+    else if (act === 'merge') merge();
+  });
+  detailEl.addEventListener('change', (e) => {
+    if (e.target.dataset.m === 'method') localStorage.setItem('mergeMethod', e.target.value);
+    else if (e.target.dataset.m === 'delete') localStorage.setItem('mergeDelete', e.target.checked ? '1' : '0');
   });
 
   function selectRow(i) {
@@ -316,10 +425,12 @@
   });
 
   detailEl.addEventListener('keydown', (e) => {
+    if (e.target.closest('select, input') || e.ctrlKey || e.metaKey) return;
     switch (e.key) {
       case 'Escape': case 'Backspace': showList(); break;
       case 'o': case 'O': pickUp(st.detail); break;
       case 'g': case 'G': api.openExternal(st.detail.url); break;
+      case 'm': case 'M': merge(); break;
       case 'ArrowDown': detailEl.scrollTop += 40; break;
       case 'ArrowUp': detailEl.scrollTop -= 40; break;
       default: return;
@@ -344,7 +455,7 @@
     if (!detailEl.hidden) showList(); else { render(); fadeIn(listEl, 'none'); }
   }
   panel.querySelectorAll('.iss-kinds button').forEach((b) => b.addEventListener('click', () => switchKind(b.dataset.kind)));
-  $('#iss-refresh').addEventListener('click', () => { loadList(); if (st.detail) loadDetail(st.detail.number, true); });
+  $('#iss-refresh').addEventListener('click', () => { loadList(); if (st.detail) { loadDetail(st.detail.number, true); loadMerge(); } });
   repoEl.addEventListener('click', () => st.repo && api.openExternal(`https://github.com/${st.repo.full}/${st.kind === 'pulls' ? 'pulls' : 'issues'}`));
 
   // ---------- show / hide / resize ----------
@@ -378,7 +489,7 @@
   function tick() {
     if (panel.hidden || document.hidden || !st.repo) return;
     loadList();
-    if (st.detail && !detailEl.hidden) loadDetail(st.detail.number, true);
+    if (st.detail && !detailEl.hidden) { loadDetail(st.detail.number, true); loadMerge(); }
   }
   setInterval(tick, POLL_MS);
   window.addEventListener('focus', tick);

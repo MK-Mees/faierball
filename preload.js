@@ -17,6 +17,8 @@ contextBridge.exposeInMainWorld('api', {
   ghRepo: (dir) => ipcRenderer.invoke('gh:repo', dir),
   ghList: (full, state) => ipcRenderer.invoke('gh:list', full, state),
   ghIssue: (full, number) => ipcRenderer.invoke('gh:issue', full, number),
+  ghPull: (full, number) => ipcRenderer.invoke('gh:pull', full, number),
+  ghMerge: (full, number, opts) => ipcRenderer.invoke('gh:merge', full, number, opts),
   ghMe: () => ipcRenderer.invoke('gh:me'),
   openExternal: (url) => ipcRenderer.invoke('shell:open', url),
   list: (dir) => ipcRenderer.invoke('fs:list', dir),

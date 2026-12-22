@@ -27,6 +27,7 @@
 - **Laravel Herd.** Open je `.test`-site, draai `migrate` of start `npm run dev` met één klik.
 - **`.env` en andere bestanden** bewerk je in een simpele editor (Ctrl+S om op te slaan).
 - **GitHub-issues live.** Zie de issues en PR's van het project waar je mee bezig bent, en pak er een op met één klik: Claude krijgt het issue meteen als opdracht.
+- **Pull requests mergen.** Zie of de checks geslaagd zijn en of er conflicten zijn, en merge zonder de app te verlaten.
 - **Thema's.** Nacht, Vuur, Bos, Oceaan en Licht, of kies je eigen kleuren.
 - **Engels of Nederlands.** De app start in het Engels; kies je taal in ⚙ Settings.
 - **Achtergrond in de chat.** Een draaiende fAIerball of je eigen foto, zo doorzichtig als je wilt.
@@ -68,6 +69,7 @@ Je hebt een Claude-account nodig (Pro/Max-abonnement of API).
 | `Ctrl+Shift+N` | Nieuw project |
 | `Ctrl+F4` | Tab sluiten |
 | `O` (in issues) | Issue oppakken met Claude |
+| `M` (in een pull request) | Mergen (vraagt eerst om bevestiging) |
 | `Ctrl+,` | Instellingen |
 
 Op een Mac gebruik je `⌘` in plaats van `Ctrl` (behalve bij `Ctrl+Tab`). Verder: `⌘1` / `⌘2` / `⌘3` voor de panelen, `⌘W` om een tab te sluiten en `⌥⌘←` / `⌥⌘→` voor de vorige / volgende tab.
