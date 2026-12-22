@@ -115,6 +115,13 @@ kbd { font: 600 11px Consolas, monospace; background: var(--line); color: var(--
 #views { flex: 1; position: relative; min-height: 0; }
 .view { position: absolute; inset: 0; display: none; }
 .view.active { display: flex; flex-direction: column; }
+/* split: two views side by side, the blue line marks the half with focus */
+.view.left, .view.right { overflow: hidden; border-top: 2px solid transparent; }
+.view.left { right: calc(100% - var(--split) + 2px); }
+.view.right { left: calc(var(--split) + 2px); }
+.view.left.current, .view.right.current { border-top-color: var(--blue); }
+#view-splitter { position: absolute; top: 0; bottom: 0; left: calc(var(--split) - 2px); width: 4px; cursor: col-resize; background: var(--line); }
+#view-splitter:hover, #view-splitter.drag { background: var(--accent); }
 .term-wrap { flex: 1; padding: 6px 0 0 8px; min-height: 0; }
 .term-wrap .xterm { height: 100%; }
 
@@ -272,12 +279,14 @@ label.color input[type=color]::-webkit-color-swatch { border: none; border-radiu
 #subtabs { display: flex; align-items: stretch; gap: 2px; overflow-x: auto; min-width: 0; }
 #tabs .tab { border-top: 0; border-bottom: 2px solid transparent; padding: 0 8px 0 10px; font-size: 12.5px; gap: 6px; }
 #tabs .tab.active { background: transparent; color: var(--fg); border-bottom-color: var(--blue); }
+#tabs .tab.shown:not(.active) { color: var(--fg-soft); border-bottom-color: var(--line); }
 #tabs .tab .ico { font: 600 11px "Cascadia Mono", Consolas, monospace; color: var(--muted); }
 #tabs .tab.claude .ico { color: var(--accent); }
 #tabs .tab.active .ico { color: var(--accent); }
 #tabs .tab.file .ico { color: var(--blue); }
 .addtab { align-self: center; margin-left: 4px; padding: 2px 9px; font-size: 12px; background: transparent;
   color: var(--muted); border: 1px dashed var(--line); white-space: nowrap; flex-shrink: 0; }
+#split-btn.on { color: var(--accent); border: 1px solid var(--accent); }
 .addtab:hover { color: var(--fg); border-color: var(--muted); background: var(--hover); }
 
 /* ---------- Welcome (first run) ---------- */

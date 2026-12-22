@@ -83,13 +83,13 @@ function updateMarks() {
 }
 
 function setStatus(t, st) {
-  if (st === 'done' && t === activeTab && document.hasFocus()) st = ''; // you're already looking at it
+  if (st === 'done' && shownTabs().includes(t) && document.hasFocus()) st = ''; // you're already looking at it
   if ((t.status || '') === st) return;
   t.status = st;
   t.quietCheck = 0;
   updateMarks();
 }
-const markSeen = () => { if (activeTab && ['done', 'failed'].includes(activeTab.status)) setStatus(activeTab, ''); };
+const markSeen = () => shownTabs().forEach((t) => { if (['done', 'failed'].includes(t.status)) setStatus(t, ''); });
 window.addEventListener('focus', markSeen);
 
 api.onClaudeStatus((id, { status, sessionId }) => {
@@ -240,6 +240,8 @@ const subtabsEl = $('#subtabs');
 const projOrder = []; // open projects, in the order they were opened
 const projMru = []; // open projects, most recently used first
 const lastTab = new Map(); // project -> last active tab in that project
+const splits = new Map(); // project -> {left, right, focus: 'left'|'right', ratio}: two tabs side by side
+let useSeq = 0;
 
 const projName = (p) => (p === ROOT ? ROOT.slice(ROOT.lastIndexOf(sep) + 1) : rel(p));
 const tabsOf = (p) => tabs.filter((t) => t.project === p);
@@ -291,22 +293,97 @@ function renderBars() {
   $('#new-claude').hidden = !cur || tabsOf(cur).some((t) => isClaude(t) && t.path === cur && (!t.dead || t.lazy));
 }
 
+// ---------------- Split view: at most two tabs of a project side by side ----------------
+const viewSplitter = $('#view-splitter');
+const splitBtn = $('#split-btn');
+const curSplit = () => (activeTab && splits.get(activeTab.project)) || null;
+/** The tabs on screen: one, or two when the project is split. */
+function shownTabs() {
+  const s = curSplit();
+  return s ? [s.left, s.right] : activeTab ? [activeTab] : [];
+}
+
+let fitQueued = false;
+function fitShown() {
+  if (fitQueued) return;
+  fitQueued = true;
+  requestAnimationFrame(() => {
+    fitQueued = false;
+    shownTabs().forEach((t) => { try { t.fit?.fit(); } catch {} });
+  });
+}
+
+function layoutViews() {
+  const s = curSplit();
+  const shown = shownTabs();
+  tabs.forEach((x) => {
+    x.tabEl.classList.toggle('active', x === activeTab);
+    x.tabEl.classList.toggle('shown', shown.includes(x));
+    x.view.classList.toggle('active', shown.includes(x));
+    x.view.classList.toggle('left', x === s?.left);
+    x.view.classList.toggle('right', x === s?.right);
+    x.view.classList.toggle('current', x === activeTab);
+  });
+  viewSplitter.hidden = !s;
+  if (s) viewsEl.style.setProperty('--split', s.ratio * 100 + '%');
+  splitBtn.classList.toggle('on', !!s);
+  splitBtn.title = (s ? 'Splitsing opheffen' : 'Twee tabs naast elkaar') + ' (Ctrl+\\)';
+  fitShown();
+}
+
+function toggleSplit() {
+  if (!activeTab) return;
+  const p = activeTab.project;
+  if (splits.delete(p)) { activateTab(activeTab); setFocus('term'); return; }
+  const other = tabsOf(p).filter((t) => t !== activeTab).sort((a, b) => (b.used || 0) - (a.used || 0))[0];
+  if (!other) { openTerminal(p, '', { split: true }); return; }
+  splits.set(p, { left: activeTab, right: other, focus: 'right', ratio: 0.5 });
+  activateTab(other); // focus right, so the next tab you click lands there
+  setFocus('term');
+}
+splitBtn.addEventListener('click', toggleSplit);
+
+viewSplitter.addEventListener('mousedown', (e) => {
+  e.preventDefault();
+  const s = curSplit();
+  if (!s) return;
+  viewSplitter.classList.add('drag');
+  const move = (ev) => {
+    const r = viewsEl.getBoundingClientRect();
+    s.ratio = Math.max(0.2, Math.min((ev.clientX - r.left) / r.width, 0.8));
+    if (curSplit() === s) layoutViews();
+  };
+  const up = () => {
+    viewSplitter.classList.remove('drag');
+    window.removeEventListener('mousemove', move);
+    window.removeEventListener('mouseup', up);
+    saveSession();
+  };
+  window.addEventListener('mousemove', move);
+  window.addEventListener('mouseup', up);
+});
+
 function activateTab(t) {
   activeTab = t;
-  if (t) lastTab.set(t.project, t);
-  tabs.forEach((x) => {
-    x.tabEl.classList.toggle('active', x === t);
-    x.view.classList.toggle('active', x === t);
-  });
+  if (t) {
+    lastTab.set(t.project, t);
+    t.used = ++useSeq;
+    const s = splits.get(t.project);
+    if (s) { // already on screen: focus that half, otherwise show it in the focused half
+      if (t === s.left) s.focus = 'left';
+      else if (t === s.right) s.focus = 'right';
+      else s[s.focus] = t;
+    }
+  }
+  layoutViews();
   emptyEl.style.display = t ? 'none' : '';
   renderBars();
-  if (t?.fit) requestAnimationFrame(() => { try { t.fit.fit(); } catch {} });
   if (focusSide === 'term') focusActive();
   if (t) {
     const i = projMru.indexOf(t.project);
     if (i >= 0) projMru.splice(i, 1);
     projMru.unshift(t.project);
-    if (t.lazy) wake(t);
+    shownTabs().forEach((x) => { if (x.lazy) wake(x); });
   }
   markSeen();
   updateHerdBar();
@@ -350,6 +427,9 @@ function closeTab(t, { skipConfirm = false } = {}) {
   t.tabEl.remove();
   t.view.remove();
   if (lastTab.get(t.project) === t) lastTab.delete(t.project);
+  const s = splits.get(t.project);
+  const partner = s && (s.left === t ? s.right : s.right === t ? s.left : null);
+  if (partner) splits.delete(t.project); // the other half gets the full width
   const rest = tabsOf(t.project);
   if (!rest.length) {
     const pi = projOrder.indexOf(t.project);
@@ -361,8 +441,8 @@ function closeTab(t, { skipConfirm = false } = {}) {
       if (next) activateProject(next); else activateTab(null);
     }
   } else if (activeTab === t) {
-    activateTab(rest[Math.min(si, rest.length - 1)]);
-  }
+    activateTab(partner || rest[Math.min(si, rest.length - 1)]);
+  } else if (partner) layoutViews();
   renderBars();
   renderTree();
   if (!tabs.length) setFocus('tree');
@@ -424,7 +504,10 @@ async function openTerminal(cwd, command, opts = {}) {
   if (opts.lazy) { t.dead = true; t.lazy = true; }
   addTab(t);
   if (t.lazy) t.tabEl.classList.add('lazy');
-  else activateTab(t);
+  else {
+    if (opts.split && activeTab?.project === t.project) splits.set(t.project, { left: activeTab, right: t, focus: 'right', ratio: 0.5 });
+    activateTab(t);
+  }
 
   const term = new Terminal({
     fontFamily: '"Cascadia Mono", "Cascadia Code", Consolas, monospace',
@@ -542,10 +625,12 @@ $('#herd-dev').addEventListener('click', () => runInProject('npm run dev', 'npm 
 let restoring = true; // nothing is saved until the previous session has been read
 function saveSession() {
   if (restoring) return;
+  const list = tabs.filter(isRestorable);
   localStorage.setItem('session', JSON.stringify({
     root: ROOT,
-    active: tabs.filter(isRestorable).indexOf(activeTab),
-    tabs: tabs.filter(isRestorable).map((t) => ({ kind: t.kind, path: t.path, command: t.command, sessionId: t.sessionId })),
+    active: list.indexOf(activeTab),
+    splits: [...splits.values()].map((s) => ({ left: list.indexOf(s.left), right: list.indexOf(s.right), focus: s.focus, ratio: s.ratio })),
+    tabs: list.map((t) => ({ kind: t.kind, path: t.path, command: t.command, sessionId: t.sessionId })),
   }));
 }
 // not the Herd buttons: those would run a command again
@@ -565,6 +650,14 @@ async function restoreSession() {
       }
       made.push(tabs.length > before ? tabs[tabs.length - 1] : null);
     }
+    for (const x of s.splits || []) {
+      const left = made[x.left];
+      const right = made[x.right];
+      if (!left || !right) continue;
+      const split = { left, right, focus: x.focus, ratio: x.ratio };
+      splits.set(left.project, split);
+      lastTab.set(left.project, split[split.focus]);
+    }
     const t = made[s.active] || made.find(Boolean);
     if (t) { activateTab(t); setFocus('term'); }
   } finally {
@@ -573,9 +666,7 @@ async function restoreSession() {
   }
 }
 
-new ResizeObserver(() => {
-  if (activeTab?.fit) requestAnimationFrame(() => { try { activeTab.fit.fit(); } catch {} });
-}).observe(viewsEl);
+new ResizeObserver(fitShown).observe(viewsEl);
 
 // ---------------- File editor ----------------
 async function openFile(file, focus = true) {
@@ -643,6 +734,8 @@ document.addEventListener('focusin', (e) => {
   focusSide = sidebar.contains(e.target) ? 'tree' : mainEl.contains(e.target) ? 'term'
     : issuesEl.contains(e.target) ? 'issues' : focusSide;
   updateFocusClass();
+  const t = shownTabs().find((x) => x.view.contains(e.target)); // clicked in the other half
+  if (t && t !== activeTab) activateTab(t);
 });
 
 api.onFsChanged(() => { if (ROOT && !window.welcomeOpen?.()) refreshTree().catch(() => {}); });
@@ -651,13 +744,20 @@ function runShortcut(action) {
   if (window.welcomeOpen?.() || window.newProjectOpen?.()) return;
   if (action === 'switch-commit') { window.switcher.commit(); return; }
   if (action === 'settings') return settingsOpen() ? closeSettings() : openSettings();
+  const inTerm = focusSide === 'term' && !settingsOpen();
   if (settingsOpen()) {
     if (!action.startsWith('focus-')) return;
     closeSettings(false);
   }
   switch (action) {
     case 'focus-tree': setFocus('tree'); break;
-    case 'focus-term': setFocus('term'); break;
+    case 'focus-term': { // F2 again = other half
+      const s = curSplit();
+      if (inTerm && s) activateTab(s.focus === 'left' ? s.right : s.left);
+      setFocus('term');
+      break;
+    }
+    case 'split': toggleSplit(); break;
     case 'focus-issues': window.issuesPanel?.show(); setFocus('issues'); break;
     case 'next-tab': cycleTab(1); break;
     case 'prev-tab': cycleTab(-1); break;
@@ -806,9 +906,9 @@ async function applySettings(s, prev) {
   tabs.forEach((t) => {
     if (t.term && t.term.options.fontSize !== s.fontSize) {
       t.term.options.fontSize = s.fontSize;
-      if (t === activeTab) try { t.fit.fit(); } catch {}
     }
   });
+  fitShown();
   if (!prev || prev.root !== s.root) {
     ROOT = s.root;
     $('#root-path').textContent = ROOT;

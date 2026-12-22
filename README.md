@@ -19,6 +19,7 @@
 
 - **Projectenboom.** Blader door je projectmap en druk op Enter om Claude in dat project te starten.
 - **Tabs per project.** Elk project heeft een Claude-tab, en met **＋ Terminal** open je extra gewone terminals in de projectmap.
+- **Twee tabs naast elkaar.** Met **◫ Splitsen** zet je bijvoorbeeld Claude links en een terminal rechts. Versleep de rand om de breedte te kiezen.
 - **Zie waar Claude mee bezig is.** 🔥 = bezig, ✋ = wacht op jou, ✓ = klaar. Zit je in een ander venster, dan krijg je een Windows-melding; klik erop en je bent meteen bij het juiste project.
 - **Verder waar je was.** Bij het opstarten staan je tabs weer open en gaat Claude verder met hetzelfde gesprek.
 - **Wijzigingen bekijken.** Zie per project welke bestanden zijn aangepast sinds de laatste commit, met de verschillen erbij.
@@ -52,6 +53,8 @@ Je hebt een Claude-account nodig (Pro/Max-abonnement of API).
 | `Ctrl+Tab` | Wisselen tussen open projecten (Ctrl vasthouden) |
 | `Ctrl+P` | Project zoeken |
 | `Ctrl+PgUp` / `Ctrl+PgDn` | Vorige / volgende tab binnen het project |
+| `Ctrl+\` | Twee tabs naast elkaar aan/uit |
+| `F2` (nogmaals) | Naar de andere helft |
 | `Ctrl+Shift+N` | Nieuw project |
 | `Ctrl+F4` | Tab sluiten |
 | `O` (in issues) | Issue oppakken met Claude |

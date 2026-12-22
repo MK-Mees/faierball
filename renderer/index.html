@@ -32,6 +32,7 @@
         <div id="subtabs"></div>
         <button id="new-claude" class="addtab" title="Claude starten in dit project" hidden>＋ Claude</button>
         <button id="new-term" class="addtab" title="Nieuwe terminal in deze projectmap (Ctrl+Shift+T)">＋ Terminal</button>
+        <button id="split-btn" class="addtab">◫ Splitsen</button>
         <div id="herdbar" hidden>
           <button id="herd-open"></button>
           <button id="herd-migrate" title="php artisan migrate">migrate</button>
@@ -39,6 +40,7 @@
         </div>
       </div>
       <div id="views">
+        <div id="view-splitter" hidden></div>
         <div id="empty" class="muted">
           <img class="hero" src="../build/icon.png" alt="fAIerball" />
           <div class="brand big">f<b>AI</b>erball</div>
@@ -135,6 +137,7 @@
           <span><kbd>F3</kbd> issues</span><span><kbd>Enter</kbd> issue openen</span>
           <span><kbd>O</kbd> issue oppakken met Claude</span><span><kbd>G</kbd> openen op GitHub</span>
           <span><kbd>Ctrl+P</kbd> project zoeken</span><span><kbd>Ctrl+Shift+N</kbd> nieuw project</span>
+          <span><kbd>Ctrl+\</kbd> tabs naast elkaar</span><span><kbd>F2</kbd> nogmaals: andere helft</span>
           <span><kbd>/</kbd> issues zoeken</span><span><kbd>Esc</kbd> terug naar lijst</span>
         </div>
       </div>

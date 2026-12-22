@@ -89,6 +89,7 @@ function createWindow() {
     else if (input.control && k === ',') action = 'settings';
     else if (k === 'F3') action = 'focus-issues';
     else if (input.control && input.shift && k.toLowerCase() === 't') action = 'new-term';
+    else if (input.control && !input.alt && k === '\\') action = 'split';
     else if (input.control && k === 'PageUp') action = 'prev-tab';
     else if (input.control && k === 'PageDown') action = 'next-tab';
     else if (input.control && !input.alt && !input.shift && k.toLowerCase() === 'p') action = 'find-project';
