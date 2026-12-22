@@ -121,6 +121,7 @@ function createWindow() {
     for (const p of sessions.values()) { try { p.kill(); } catch {} }
     sessions.clear();
     claudeHooks.stop();
+    for (const id of [...toasts.keys()]) dropToast(id); // their sessions are gone
     win = null;
   });
 }
@@ -456,8 +457,23 @@ ipcMain.on('pty:kill', (_e, id) => {
   if (p) { try { p.kill(); } catch {} sessions.delete(id); }
 });
 
-// Same id as the installed app, so notifications say "fAIerball" (with `npm start` this needs fAIerball to be installed).
-app.setAppUserModelId('nl.faierball.app');
+// Windows finds the name and the click target of a notification through a Start menu shortcut with this id. `npm start`
+// needs its own: Electron makes an "Electron" shortcut for it, which would otherwise take over the installed app's notifications.
+const TOAST_ID = app.isPackaged ? 'nl.faierball.app' : 'nl.faierball.app.dev';
+const TOAST_CLSID = app.isPackaged ? '{80081684-D4B2-446F-82EE-6330A7DE87AD}' : '{5BB6F891-43AC-4FBB-9AB5-F94CB6B01194}'; // fixed, otherwise it differs per run
+app.setAppUserModelId(TOAST_ID);
+app.setToastActivatorCLSID(TOAST_CLSID);
+
+/** Electron leaves an existing shortcut as it is; with another CLSID a click starts a second app instead of reaching this one. */
+function fixToastShortcut() {
+  const lnk = path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', app.isPackaged ? 'fAIerball.lnk' : 'Electron.lnk');
+  try {
+    const cur = shell.readShortcutLink(lnk);
+    if (cur.target.toLowerCase() !== process.execPath.toLowerCase()) return;
+    if (cur.appUserModelId === TOAST_ID && cur.toastActivatorClsid?.toUpperCase() === TOAST_CLSID) return;
+    shell.writeShortcutLink(lnk, 'update', { ...cur, appUserModelId: TOAST_ID, toastActivatorClsid: TOAST_CLSID });
+  } catch {} // no shortcut yet: Electron makes a correct one with the first notification
+}
 // ---------- Splash: play the fAIerball gif once on black, then show the app ----------
 const SPLASH_MS = 3300; // gif is 3.0s + short fade
 
@@ -479,6 +495,7 @@ function playSplash() {
 
 app.whenReady().then(async () => {
   loadSettings();
+  fixToastShortcut();
   watchRoot();
   await claudeHooks.start(app.getPath('userData'), onClaudeStatus);
   const splash = settings.splash !== false && !process.env.FAIERBALL_NO_SPLASH ? playSplash() : Promise.resolve();
