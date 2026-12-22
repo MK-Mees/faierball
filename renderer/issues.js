@@ -91,6 +91,7 @@
     const my = ++seq;
     Object.assign(st, { project: p, repo: null, repoChecked: false, items: [], loaded: false, error: null, sel: 0, detail: null, fresh: new Set(), lastUpdated: null });
     detailEl.hidden = true; listEl.hidden = false;
+    window.changesPanel?.refresh();
     if (!p) { repoEl.textContent = 'Issues'; render(); return; }
     repoEl.textContent = p.slice(p.lastIndexOf('\\') + 1);
     render();
@@ -307,7 +308,7 @@
       case 'g': case 'G': if (it) api.openExternal(it.url); break;
       case 'r': case 'R': loadList(); break;
       case '/': searchEl.focus(); break;
-      case 'ArrowLeft': case 'ArrowRight': switchKind(st.kind === 'issues' ? 'pulls' : 'issues'); break;
+      case 'ArrowLeft': case 'ArrowRight': switchKind(e.key === 'ArrowLeft' ? (st.kind === 'pulls' ? 'issues' : 'changes') : (st.kind === 'issues' ? 'pulls' : 'changes')); break;
       default: return;
     }
     e.preventDefault();
@@ -336,7 +337,9 @@
   });
   function switchKind(kind) {
     st.kind = kind; st.sel = 0;
+    panel.classList.toggle('changes', kind === 'changes');
     panel.querySelectorAll('.iss-kinds button').forEach((b) => b.classList.toggle('on', b.dataset.kind === kind));
+    if (kind === 'changes') { window.changesPanel.refresh(); window.changesPanel.focus(); return; }
     if (!detailEl.hidden) showList(); else render();
   }
   panel.querySelectorAll('.iss-kinds button').forEach((b) => b.addEventListener('click', () => switchKind(b.dataset.kind)));
@@ -348,7 +351,7 @@
     panel.hidden = !v; splitter2.hidden = !v;
     toggleBtn.classList.toggle('on', v);
     localStorage.setItem('issuesOpen', v ? '1' : '0');
-    if (v) { const p = contextProject(); if (p !== st.project) setProject(p); else loadList(); }
+    if (v) { const p = contextProject(); if (p !== st.project) setProject(p); else loadList(); window.changesPanel?.refresh(); }
   }
   toggleBtn.addEventListener('click', () => {
     setVisible(panel.hidden);
@@ -383,7 +386,10 @@
   // public hooks for renderer.js
   window.issuesPanel = {
     show: () => { if (panel.hidden) setVisible(true); },
-    focus: () => (detailEl.hidden ? listEl : detailEl).focus(),
+    project: () => (panel.hidden ? null : st.project),
+    kind: () => st.kind,
+    switchKind,
+    focus: () => (st.kind === 'changes' ? window.changesPanel : detailEl.hidden ? listEl : detailEl).focus(),
   };
 
   setVisible(localStorage.getItem('issuesOpen') !== '0');

@@ -1,0 +1,156 @@
+/* global api, $, openFile, setFocus */
+// Changes panel: what is different from the last commit in the project in context.
+(() => {
+  const POLL_MS = 4000;
+  const headEl = $('#chg-head');
+  const listEl = $('#chg-list');
+  const diffEl = $('#chg-diff');
+  const cntEl = $('#cnt-changes');
+  const KIND = { M: 'Gewijzigd', A: 'Toegevoegd', N: 'Nieuw', D: 'Verwijderd', R: 'Hernoemd', U: 'Conflict' };
+  const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const clean = (e) => e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+
+  let project = null;
+  let data = null;
+  let shown = ''; // what is rendered now, to skip needless re-renders
+  let sel = 0;
+  let open = null; // file whose diff is shown
+  let openText = null;
+  let busy = false;
+  let again = false;
+
+  async function refresh() {
+    if (busy) { again = true; return; }
+    const p = window.issuesPanel?.project() || null;
+    if (p !== project) { project = p; data = null; sel = 0; shown = ''; closeDiff(false); render(); }
+    if (!p) return;
+    busy = true;
+    try {
+      const d = await api.gitStatus(p);
+      if (p === project) data = d;
+    } catch (e) {
+      if (p === project) data = { error: clean(e) };
+    }
+    busy = false;
+    render();
+    if (open) await loadDiff(true);
+    if (again) { again = false; refresh(); }
+  }
+
+  function render() {
+    const key = JSON.stringify([project, data]);
+    if (key === shown) return;
+    shown = key;
+    const files = data?.files || [];
+    cntEl.textContent = files.length || '';
+    headEl.innerHTML = data?.repo ? `Branch <b>${esc(data.branch)}</b>${data.sync ? ` · ${esc(data.sync.replace('ahead', 'nog te pushen:').replace('behind', 'nog te pullen:'))}` : ''}` : '';
+    let msg = null;
+    if (!project) msg = 'Selecteer een project om de wijzigingen te zien.';
+    else if (!data) msg = 'Laden…';
+    else if (data.error) msg = `<span class="err">${esc(data.error)}</span>`;
+    else if (!data.repo) msg = 'Dit project gebruikt nog geen git.';
+    else if (!files.length) msg = 'Geen wijzigingen sinds de laatste commit. ✨';
+    if (msg) { listEl.innerHTML = `<div class="iss-empty muted">${msg}</div>`; return; }
+    sel = Math.max(0, Math.min(sel, files.length - 1));
+    listEl.innerHTML = files.map((f, i) => {
+      const cut = f.path.lastIndexOf('/');
+      return `<div class="chg ${i === sel ? 'sel' : ''}" data-i="${i}" title="${KIND[f.kind]}: ${esc(f.path)}">
+        <span class="k ${f.kind}">${f.kind}</span><span class="p">${esc(f.path.slice(cut + 1))}<small>${esc(f.path.slice(0, Math.max(cut, 0)))}</small></span></div>`;
+    }).join('');
+  }
+
+  function select(i) {
+    const n = data?.files?.length || 0;
+    if (!n) return;
+    sel = Math.max(0, Math.min(i, n - 1));
+    listEl.querySelectorAll('.chg').forEach((r) => r.classList.toggle('sel', +r.dataset.i === sel));
+    listEl.querySelector('.chg.sel')?.scrollIntoView({ block: 'nearest' });
+  }
+
+  function showDiff(f) {
+    if (!f) return;
+    open = f;
+    openText = null;
+    diffEl.innerHTML = '<div class="iss-empty muted">Laden…</div>';
+    listEl.hidden = true;
+    diffEl.hidden = false;
+    diffEl.focus();
+    loadDiff(false);
+  }
+  function closeDiff(focus = true) {
+    open = null;
+    diffEl.hidden = true;
+    listEl.hidden = false;
+    if (focus) listEl.focus();
+  }
+
+  async function loadDiff(silent) {
+    const f = open;
+    const p = project;
+    let d;
+    try { d = await api.gitDiff(p, f.path, f.old); } catch (e) {
+      if (silent) return;
+      d = { text: '', note: clean(e) };
+    }
+    if (open !== f || p !== project) return;
+    const key = JSON.stringify(d);
+    if (key === openText) return;
+    openText = key;
+    const top = diffEl.scrollTop;
+    let inHunk = false;
+    const rows = d.text.split('\n').map((l) => {
+      if (l.startsWith('diff --git')) inHunk = false;
+      if (l.startsWith('@@')) { inHunk = true; return `<div class="hunk">${esc(l)}</div>`; }
+      if (!inHunk) return /^(Binary|rename|old mode|new mode)/.test(l) ? `<div class="muted">${esc(l)}</div>` : '';
+      return `<div class="${l[0] === '+' ? 'add' : l[0] === '-' ? 'del' : ''}">${esc(l)}</div>`;
+    }).join('');
+    diffEl.innerHTML = `
+      <div class="d-bar">
+        <button data-act="back" title="Terug (Esc)">← Terug</button><span class="spacer"></span>
+        ${f.kind === 'D' ? '' : '<button data-act="open" title="(E)">Bestand openen</button>'}
+      </div>
+      <div class="chg-name">${esc(f.old ? `${f.old} → ${f.path}` : f.path)}</div>
+      ${rows ? `<div class="diff">${rows}</div>` : `<div class="iss-empty muted">${esc(d.note || 'Geen verschil meer met de laatste commit.')}</div>`}
+      ${d.cut ? '<div class="iss-empty muted">De rest is te lang om te tonen.</div>' : ''}`;
+    diffEl.scrollTop = silent ? top : 0;
+  }
+
+  const openCurrent = () => open && open.kind !== 'D' && openFile(data.top + '\\' + open.path.replace(/\//g, '\\'));
+
+  listEl.addEventListener('click', (e) => {
+    const row = e.target.closest('.chg');
+    if (row) { select(+row.dataset.i); showDiff(data.files[sel]); }
+  });
+  listEl.addEventListener('keydown', (e) => {
+    switch (e.key) {
+      case 'ArrowDown': select(sel + 1); break;
+      case 'ArrowUp': select(sel - 1); break;
+      case 'Home': select(0); break;
+      case 'End': select(1e9); break;
+      case 'Enter': showDiff(data?.files?.[sel]); break;
+      case 'r': case 'R': refresh(); break;
+      case 'ArrowLeft': window.issuesPanel.switchKind('pulls'); setFocus('issues'); break;
+      case 'ArrowRight': window.issuesPanel.switchKind('issues'); setFocus('issues'); break;
+      default: return;
+    }
+    e.preventDefault();
+  });
+  diffEl.addEventListener('click', (e) => {
+    const act = e.target.closest('[data-act]')?.dataset.act;
+    if (act === 'back') closeDiff();
+    else if (act === 'open') openCurrent();
+  });
+  diffEl.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' || e.key === 'Backspace') closeDiff();
+    else if (e.key === 'e' || e.key === 'E') openCurrent();
+    else return;
+    e.preventDefault();
+  });
+
+  $('#iss-refresh').addEventListener('click', refresh);
+  document.addEventListener('claudedone', refresh);
+  window.addEventListener('focus', refresh);
+  setInterval(() => { if (!document.hidden && window.issuesPanel?.kind() === 'changes') refresh(); }, POLL_MS);
+
+  window.changesPanel = { refresh, focus: () => (open ? diffEl : listEl).focus() };
+})();

@@ -34,6 +34,7 @@
     "files": [
       "main.js",
       "preload.js",
+      "lib/**/*",
       "package.json",
       "renderer/**/*",
       "build/icon.ico",

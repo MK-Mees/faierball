@@ -55,11 +55,70 @@ function flatten() {
   return out;
 }
 
-function runningProjects() {
-  const s = new Set();
-  tabs.forEach((t) => t.kind === 'term' && !t.dead && s.add(projectOf(t.path)));
-  return s;
+// ---------------- Session status: 🔥 busy, ✋ waiting for you, ✓ done, ● session open ----------------
+const MARKS = {
+  waiting: ['✋', 'Claude wacht op jou'],
+  failed: ['⚠', 'Claude is gestopt door een fout'],
+  busy: ['🔥', 'Claude is bezig'],
+  done: ['✓', 'Claude is klaar'],
+  live: ['', 'Sessie actief'],
+};
+const markHtml = (st) => `<span class="mark ${st}" title="${MARKS[st]?.[1] || ''}">${MARKS[st]?.[0] || ''}</span>`;
+
+function projStatus(p) {
+  const list = tabs.filter((t) => t.project === p && t.kind === 'term' && !t.dead);
+  if (!list.length) return '';
+  return Object.keys(MARKS).find((k) => list.some((t) => t.status === k)) || 'live';
 }
+
+/** Swap only the marks, so the tree keeps its scroll position. */
+function updateMarks() {
+  const swap = (el, st) => { if (el && el.className !== ('mark ' + st)) el.outerHTML = markHtml(st); };
+  treeEl.querySelectorAll('.row.project').forEach((row) => {
+    const n = visible[+row.dataset.i];
+    if (n) swap(row.querySelector('.mark'), projStatus(n.path));
+  });
+  projtabsEl.querySelectorAll('.ptab').forEach((el) => swap(el.querySelector('.mark'), projStatus(el.dataset.p)));
+  tabs.forEach((t) => swap(t.tabEl.querySelector('.mark'), t.dead ? '' : t.status || ''));
+}
+
+function setStatus(t, st) {
+  if (st === 'done' && t === activeTab && document.hasFocus()) st = ''; // you're already looking at it
+  if ((t.status || '') === st) return;
+  t.status = st;
+  t.quietCheck = 0;
+  updateMarks();
+}
+const markSeen = () => { if (activeTab && ['done', 'failed'].includes(activeTab.status)) setStatus(activeTab, ''); };
+window.addEventListener('focus', markSeen);
+
+api.onClaudeStatus((id, { status, sessionId }) => {
+  const t = tabById.get(id);
+  if (!t || t.dead) return;
+  if (sessionId && t.sessionId !== sessionId) { t.sessionId = sessionId; saveSession(); }
+  if (status === 'resumed') { if (t.status === 'waiting') setStatus(t, 'busy'); } else setStatus(t, status);
+  if (status !== 'busy') document.dispatchEvent(new Event('claudedone'));
+});
+api.onClaudeOpen((id) => {
+  const t = tabById.get(id);
+  if (!t) return;
+  if (settingsOpen()) closeSettings(false);
+  activateTab(t);
+  setFocus('term');
+});
+
+/** Interrupting with Esc/Ctrl+C sends no event, but then Claude's spinner stops too: no output = no longer busy. */
+function noteInput(t, d) {
+  if (!t.status) return;
+  if (t.status === 'waiting' && (d === '\r' || /^[0-9]$/.test(d))) { setStatus(t, 'busy'); t.quietCheck = Date.now(); }
+  else if (d === '\x1b' || d === '\x03') t.quietCheck = Date.now();
+}
+setInterval(() => {
+  const now = Date.now();
+  tabs.forEach((t) => {
+    if (t.quietCheck && now - t.quietCheck > 3000 && now - (t.lastData || 0) > 3000) setStatus(t, '');
+  });
+}, 1000);
 
 function renderTree(keepPath) {
   visible = flatten();
@@ -68,7 +127,6 @@ function renderTree(keepPath) {
     if (i >= 0) selIdx = i;
   }
   selIdx = Math.max(0, Math.min(selIdx, visible.length - 1));
-  const running = runningProjects();
   const frag = document.createDocumentFragment();
   visible.forEach((n, i) => {
     const row = document.createElement('div');
@@ -78,7 +136,7 @@ function renderTree(keepPath) {
     row.dataset.i = i;
     row.innerHTML = `<span class="tw">${n.dir ? (n.expanded ? '▾' : '▸') : ''}</span><span class="name"></span>`;
     row.querySelector('.name').textContent = n.name;
-    if (n.project && running.has(n.path)) row.insertAdjacentHTML('beforeend', '<span class="dot" title="Sessie actief"></span>');
+    if (n.project) row.insertAdjacentHTML('beforeend', markHtml(projStatus(n.path)));
     if (n.project) row.insertAdjacentHTML('beforeend', '<span class="play" title="Claude starten">▶</span>');
     frag.appendChild(row);
   });
@@ -180,6 +238,7 @@ async function openEnv(node) {
 const projtabsEl = $('#projtabs');
 const subtabsEl = $('#subtabs');
 const projOrder = []; // open projects, in the order they were opened
+const projMru = []; // open projects, most recently used first
 const lastTab = new Map(); // project -> last active tab in that project
 
 const projName = (p) => (p === ROOT ? ROOT.slice(ROOT.lastIndexOf(sep) + 1) : rel(p));
@@ -193,7 +252,7 @@ function addTab(t) {
   const kind = t.kind === 'file' ? 'file' : isClaude(t) ? 'claude' : 'shell';
   t.tabEl = document.createElement('div');
   t.tabEl.className = 'tab ' + kind;
-  t.tabEl.innerHTML = `<span class="ico">${TAB_ICON[kind]}</span><span class="label"></span><span class="mod"></span><span class="x" title="Sluiten (Ctrl+F4)">✕</span>`;
+  t.tabEl.innerHTML = `<span class="ico">${TAB_ICON[kind]}</span><span class="label"></span><span class="mark "></span><span class="mod"></span><span class="x" title="Sluiten (Ctrl+F4)">✕</span>`;
   t.tabEl.querySelector('.label').textContent = t.title;
   t.tabEl.title = t.path;
   t.tabEl.addEventListener('mousedown', (e) => {
@@ -214,11 +273,11 @@ function renderBars() {
   const cur = activeTab?.project;
   projtabsEl.replaceChildren(...projOrder.map((p) => {
     const el = document.createElement('div');
-    const live = tabsOf(p).some((t) => t.kind === 'term' && !t.dead);
     const n = tabsOf(p).length;
     el.className = 'ptab' + (p === cur ? ' active' : '');
     el.title = p;
-    el.innerHTML = `${live ? '<span class="dot"></span>' : ''}<span class="label"></span>${n > 1 ? `<span class="n">${n}</span>` : ''}<span class="x" title="Project sluiten">✕</span>`;
+    el.dataset.p = p;
+    el.innerHTML = `${markHtml(projStatus(p))}<span class="label"></span>${n > 1 ? `<span class="n">${n}</span>` : ''}<span class="x" title="Project sluiten">✕</span>`;
     el.querySelector('.label').textContent = projName(p);
     el.addEventListener('mousedown', (e) => { if (e.button === 1) { e.preventDefault(); closeProject(p); } });
     el.addEventListener('click', (e) => {
@@ -229,7 +288,7 @@ function renderBars() {
   }));
   tabs.forEach((t) => { t.tabEl.hidden = t.project !== cur; });
   $('#tabs').hidden = !cur;
-  $('#new-claude').hidden = !cur || tabsOf(cur).some((t) => isClaude(t) && t.path === cur && !t.dead);
+  $('#new-claude').hidden = !cur || tabsOf(cur).some((t) => isClaude(t) && t.path === cur && (!t.dead || t.lazy));
 }
 
 function activateTab(t) {
@@ -243,7 +302,29 @@ function activateTab(t) {
   renderBars();
   if (t?.fit) requestAnimationFrame(() => { try { t.fit.fit(); } catch {} });
   if (focusSide === 'term') focusActive();
+  if (t) {
+    const i = projMru.indexOf(t.project);
+    if (i >= 0) projMru.splice(i, 1);
+    projMru.unshift(t.project);
+    if (t.lazy) wake(t);
+  }
+  markSeen();
+  updateHerdBar();
+  saveSession();
   document.dispatchEvent(new Event('ctxchange'));
+}
+
+/** Restored tabs only start their process when you look at them. */
+function wake(t) {
+  t.lazy = false;
+  t.tabEl.classList.remove('lazy');
+  t.starting = new Promise((resolve) => setTimeout(async () => { // not requestAnimationFrame: that pauses while the window is covered
+    try { t.fit.fit(); } catch {}
+    if (tabById.has(t.id)) await startPty(t, t.sessionId);
+    renderBars();
+    updateMarks();
+    resolve();
+  }, 30));
 }
 
 function activateProject(p) {
@@ -273,6 +354,7 @@ function closeTab(t, { skipConfirm = false } = {}) {
   if (!rest.length) {
     const pi = projOrder.indexOf(t.project);
     projOrder.splice(pi, 1);
+    if (projMru.includes(t.project)) projMru.splice(projMru.indexOf(t.project), 1);
     if (activeTab === t) {
       const next = projOrder[Math.min(pi, projOrder.length - 1)];
       activeTab = null;
@@ -284,6 +366,7 @@ function closeTab(t, { skipConfirm = false } = {}) {
   renderBars();
   renderTree();
   if (!tabs.length) setFocus('tree');
+  saveSession();
   return true;
 }
 
@@ -307,12 +390,6 @@ function cycleTab(dir) {
   activateTab(list[(i + dir + list.length) % list.length]);
 }
 
-function cycleProject(dir) {
-  if (projOrder.length < 2 || !activeTab) return;
-  const i = projOrder.indexOf(activeTab.project);
-  activateProject(projOrder[(i + dir + projOrder.length) % projOrder.length]);
-}
-
 function newShell() {
   const p = activeTab?.project || (visible[selIdx] && projectOf(visible[selIdx].path));
   if (p) openTerminal(p, '');
@@ -323,11 +400,11 @@ $('#new-claude').addEventListener('click', () => activeTab && openTerminal(activ
 // ---------------- Terminals ----------------
 // terminal colors come from the active theme (themes.js → termTheme)
 
-async function openTerminal(cwd, command) {
+async function openTerminal(cwd, command, opts = {}) {
   // Re-use an existing live Claude tab for this folder
   if (command === undefined) {
-    const existing = tabs.find((t) => t.kind === 'term' && t.path === cwd && t.command === undefined && !t.dead);
-    if (existing) { activateTab(existing); setFocus('term'); return; }
+    const existing = tabs.find((t) => t.kind === 'term' && t.path === cwd && t.command === undefined && (!t.dead || t.lazy));
+    if (existing) { activateTab(existing); setFocus('term'); await existing.starting; return; }
   }
   const id = 't' + nextId++;
   const view = document.createElement('div');
@@ -337,14 +414,17 @@ async function openTerminal(cwd, command) {
   const project = projectOf(cwd);
   const sub = cwd.length > project.length ? cwd.slice(project.length + 1) : '';
   let title;
-  if (command === undefined) title = sub ? `Claude · ${sub}` : 'Claude';
+  if (opts.title) title = opts.title;
+  else if (command === undefined) title = sub ? `Claude · ${sub}` : 'Claude';
   else {
-    const n = tabs.filter((x) => x.project === project && x.kind === 'term' && x.command !== undefined).length + 1;
+    const n = tabs.filter((x) => x.project === project && x.kind === 'term' && x.command === '').length + 1;
     title = (sub ? `${sub} · ` : '') + `Terminal ${n}`;
   }
-  const t = { id, kind: 'term', title, path: cwd, view, command };
+  const t = { id, kind: 'term', title, path: cwd, view, command, sessionId: opts.sessionId };
+  if (opts.lazy) { t.dead = true; t.lazy = true; }
   addTab(t);
-  activateTab(t);
+  if (t.lazy) t.tabEl.classList.add('lazy');
+  else activateTab(t);
 
   const term = new Terminal({
     fontFamily: '"Cascadia Mono", "Cascadia Code", Consolas, monospace',
@@ -382,19 +462,23 @@ async function openTerminal(cwd, command) {
   });
 
   term.onData((d) => {
-    if (t.dead) { if (d === '\r') restartTerminal(t); return; }
+    if (t.dead) { if (d === '\r' && !t.lazy) restartTerminal(t); return; }
+    noteInput(t, d);
     api.ptyWrite(id, d);
   });
   term.onResize(({ cols, rows }) => !t.dead && api.ptyResize(id, cols, rows));
 
+  if (t.lazy) return;
   await startPty(t);
   setFocus('term');
+  renderBars();
   renderTree();
 }
 
-async function startPty(t) {
+async function startPty(t, resume) {
+  t.status = '';
   try {
-    await api.ptyCreate({ id: t.id, cwd: t.path, cols: t.term.cols, rows: t.term.rows, command: t.command });
+    await api.ptyCreate({ id: t.id, cwd: t.path, cols: t.term.cols, rows: t.term.rows, command: t.command, resume });
     t.dead = false;
     t.tabEl.classList.remove('dead');
   } catch (e) {
@@ -418,11 +502,76 @@ api.onPtyExit((id) => {
   const t = tabById.get(id);
   if (!t) return;
   t.dead = true;
+  t.status = '';
   t.tabEl.classList.add('dead');
   renderBars();
+  updateMarks();
   t.term.write('\r\n\x1b[90m[proces beëindigd — Enter = opnieuw starten · Ctrl+F4 = tab sluiten]\x1b[0m\r\n');
   renderTree();
 });
+
+// ---------------- Herd/Laravel buttons ----------------
+const herdEl = $('#herdbar');
+let herdSeq = 0;
+async function updateHerdBar() {
+  const p = activeTab?.project;
+  const my = ++herdSeq;
+  const info = p && p !== ROOT ? await api.projectInfo(p).catch(() => null) : null;
+  if (my !== herdSeq) return;
+  herdEl.hidden = !info;
+  if (!info) return;
+  $('#herd-open').textContent = '↗ ' + info.host;
+  $('#herd-open').title = `${info.url} openen in je browser`;
+  $('#herd-dev').hidden = !info.dev;
+}
+
+function runInProject(command, title, once) {
+  const p = activeTab?.project;
+  if (!p) return;
+  const t = tabs.find((x) => x.project === p && x.command === command && !x.dead);
+  if (!t) { openTerminal(p, command, { title }); return; }
+  activateTab(t);
+  setFocus('term');
+  if (!once) api.ptyWrite(t.id, command + '\r');
+}
+$('#herd-open').addEventListener('click', () => activeTab && api.projectOpen(activeTab.project));
+$('#herd-migrate').addEventListener('click', () => runInProject('php artisan migrate', 'migrate'));
+$('#herd-dev').addEventListener('click', () => runInProject('npm run dev', 'npm run dev', true));
+
+// ---------------- Remember open tabs ----------------
+let restoring = true; // nothing is saved until the previous session has been read
+function saveSession() {
+  if (restoring) return;
+  localStorage.setItem('session', JSON.stringify({
+    root: ROOT,
+    active: tabs.filter(isRestorable).indexOf(activeTab),
+    tabs: tabs.filter(isRestorable).map((t) => ({ kind: t.kind, path: t.path, command: t.command, sessionId: t.sessionId })),
+  }));
+}
+// not the Herd buttons: those would run a command again
+function isRestorable(t) { return t.kind === 'file' || !t.command; }
+
+async function restoreSession() {
+  let s = null;
+  try { s = JSON.parse(localStorage.getItem('session')); } catch {}
+  try {
+    if (SETTINGS.restore === false || !s || s.root !== ROOT) return;
+    const made = [];
+    for (const x of s.tabs) {
+      const before = tabs.length;
+      if (await api.exists(x.path)) {
+        if (x.kind === 'file') await openFile(x.path, false);
+        else await openTerminal(x.path, x.command, { lazy: true, sessionId: x.sessionId });
+      }
+      made.push(tabs.length > before ? tabs[tabs.length - 1] : null);
+    }
+    const t = made[s.active] || made.find(Boolean);
+    if (t) { activateTab(t); setFocus('term'); }
+  } finally {
+    restoring = false;
+    saveSession();
+  }
+}
 
 new ResizeObserver(() => {
   if (activeTab?.fit) requestAnimationFrame(() => { try { activeTab.fit.fit(); } catch {} });
@@ -496,8 +645,11 @@ document.addEventListener('focusin', (e) => {
   updateFocusClass();
 });
 
-api.onShortcut((action) => {
-  if (window.welcomeOpen?.()) return;
+api.onFsChanged(() => { if (ROOT && !window.welcomeOpen?.()) refreshTree().catch(() => {}); });
+
+function runShortcut(action) {
+  if (window.welcomeOpen?.() || window.newProjectOpen?.()) return;
+  if (action === 'switch-commit') { window.switcher.commit(); return; }
   if (action === 'settings') return settingsOpen() ? closeSettings() : openSettings();
   if (settingsOpen()) {
     if (!action.startsWith('focus-')) return;
@@ -511,11 +663,22 @@ api.onShortcut((action) => {
     case 'prev-tab': cycleTab(-1); break;
     case 'close-tab': if (activeTab) closeTab(activeTab); break;
     case 'new-term': newShell(); break;
-    case 'prev-project': cycleProject(-1); break;
-    case 'next-project': cycleProject(1); break;
+    case 'switch-next': window.switcher.cycle(1); break;
+    case 'switch-prev': window.switcher.cycle(-1); break;
+    case 'find-project': window.switcher.search(); break;
+    case 'new-project': window.showNewProject(); break;
     case 'refresh-tree': refreshTree(); break;
   }
-});
+}
+api.onShortcut(runShortcut);
+
+window.addEventListener('keydown', (e) => {
+  if (e.key !== 'Tab' || !e.ctrlKey || e.altKey) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  runShortcut(e.shiftKey ? 'switch-prev' : 'switch-next');
+}, true);
+window.addEventListener('keyup', (e) => { if (e.key === 'Control') runShortcut('switch-commit'); }, true);
 
 let flashTimer;
 function flash(msg) {
@@ -569,6 +732,8 @@ function fillForm(s) {
   form.hideHeavy.checked = !!s.hideHeavy;
   form.issuePrompt.value = s.issuePrompt || '';
   form.splash.checked = s.splash !== false;
+  form.notify.checked = s.notify !== false;
+  form.restore.checked = s.restore !== false;
   formTheme = { preset: s.theme?.preset || 'nacht', colors: resolveColors(s.theme) };
   if (!PRESETS[formTheme.preset]) formTheme.preset = 'nacht';
   formTheme.custom = presetFor(formTheme.colors) === 'eigen';
@@ -676,6 +841,8 @@ form.addEventListener('submit', async (e) => {
       hideHeavy: form.hideHeavy.checked,
       issuePrompt: form.issuePrompt.value,
       splash: form.splash.checked,
+      notify: form.notify.checked,
+      restore: form.restore.checked,
       theme: { preset: formTheme.preset, custom: !!formTheme.custom, colors: formTheme.colors },
     });
     closeSettings(true, false);
@@ -695,6 +862,7 @@ async function startWorkspace() {
   await loadChildren(null);
   renderTree();
   setFocus('tree');
+  await restoreSession();
 }
 
 (async () => {

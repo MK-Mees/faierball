@@ -19,6 +19,11 @@
 
 - **Projectenboom.** Blader door je projectmap en druk op Enter om Claude in dat project te starten.
 - **Tabs per project.** Elk project heeft een Claude-tab, en met **＋ Terminal** open je extra gewone terminals in de projectmap.
+- **Zie waar Claude mee bezig is.** 🔥 = bezig, ✋ = wacht op jou, ✓ = klaar. Zit je in een ander venster, dan krijg je een Windows-melding; klik erop en je bent meteen bij het juiste project.
+- **Verder waar je was.** Bij het opstarten staan je tabs weer open en gaat Claude verder met hetzelfde gesprek.
+- **Wijzigingen bekijken.** Zie per project welke bestanden zijn aangepast sinds de laatste commit, met de verschillen erbij.
+- **Nieuw project** maken vanuit de projectenboom: leeg of met de Laravel-installer.
+- **Laravel Herd.** Open je `.test`-site, draai `migrate` of start `npm run dev` met één klik.
 - **`.env` en andere bestanden** bewerk je in een simpele editor (Ctrl+S om op te slaan).
 - **GitHub-issues live.** Zie de issues en PR's van het project waar je mee bezig bent, en pak er een op met één klik: Claude krijgt het issue meteen als opdracht.
 - **Thema's.** Nacht, Vuur, Bos, Oceaan en Licht, of kies je eigen kleuren.
@@ -39,13 +44,15 @@ Je hebt een Claude-account nodig (Pro/Max-abonnement of API).
 
 | Toets | Actie |
 |---|---|
-| `F1` / `F2` / `F3` | Mappen / terminal / issues |
+| `F1` / `F2` / `F3` | Mappen / terminal / issues & wijzigingen |
 | `Enter` | Project openen (start Claude) |
 | `Ctrl+Enter` | Claude in de geselecteerde submap |
 | `E` | `.env` van het project openen |
 | `Ctrl+Shift+T` | Nieuwe terminal in het project |
-| `Ctrl+Tab` | Volgende tab binnen het project |
-| `Ctrl+PgUp` / `Ctrl+PgDn` | Vorig / volgend project |
+| `Ctrl+Tab` | Wisselen tussen open projecten (Ctrl vasthouden) |
+| `Ctrl+P` | Project zoeken |
+| `Ctrl+PgUp` / `Ctrl+PgDn` | Vorige / volgende tab binnen het project |
+| `Ctrl+Shift+N` | Nieuw project |
 | `Ctrl+F4` | Tab sluiten |
 | `O` (in issues) | Issue oppakken met Claude |
 | `Ctrl+,` | Instellingen |

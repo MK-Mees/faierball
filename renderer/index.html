@@ -17,6 +17,7 @@
       </div>
       <div id="tree" tabindex="0"></div>
       <div class="side-foot">
+        <button id="newproj-btn" title="Nieuw project (Ctrl+Shift+N)">＋ Nieuw project</button>
         <button id="settings-btn" title="Instellingen (Ctrl+,)">⚙ Instellingen</button>
       </div>
     </aside>
@@ -25,12 +26,17 @@
       <div id="projbar">
         <span class="key">F2</span>
         <div id="projtabs"></div>
-        <button id="iss-toggle" title="Issues-paneel tonen/verbergen (F3)">◧ Issues</button>
+        <button id="iss-toggle" title="Paneel tonen/verbergen (F3)">◧ Issues &amp; wijzigingen</button>
       </div>
       <div id="tabs" hidden>
         <div id="subtabs"></div>
         <button id="new-claude" class="addtab" title="Claude starten in dit project" hidden>＋ Claude</button>
         <button id="new-term" class="addtab" title="Nieuwe terminal in deze projectmap (Ctrl+Shift+T)">＋ Terminal</button>
+        <div id="herdbar" hidden>
+          <button id="herd-open"></button>
+          <button id="herd-migrate" title="php artisan migrate">migrate</button>
+          <button id="herd-dev" title="npm run dev">npm run dev</button>
+        </div>
       </div>
       <div id="views">
         <div id="empty" class="muted">
@@ -50,6 +56,7 @@
       <div class="iss-kinds">
         <button data-kind="issues" class="on">Issues <span class="cnt" id="cnt-issues"></span></button>
         <button data-kind="pulls">Pull requests <span class="cnt" id="cnt-pulls"></span></button>
+        <button data-kind="changes">Wijzigingen <span class="cnt" id="cnt-changes"></span></button>
       </div>
       <div class="iss-filters">
         <input id="iss-search" placeholder="Zoeken…  ( / )" spellcheck="false" />
@@ -63,6 +70,11 @@
       <div id="iss-list" tabindex="0"></div>
       <div id="iss-detail" tabindex="0" hidden></div>
       <div id="iss-status" class="muted"></div>
+      <div id="chg">
+        <div id="chg-head"></div>
+        <div id="chg-list" tabindex="0"></div>
+        <div id="chg-diff" tabindex="0" hidden></div>
+      </div>
     </aside>
   </div>
 
@@ -91,8 +103,9 @@
             <input name="hideHeavy" type="checkbox" /> Verberg <code>node_modules</code> en <code>vendor</code>
           </label>
         </div>
-        <div class="two">
-          <span></span>
+        <div class="checks">
+          <label class="check"><input name="notify" type="checkbox" /> Windows-melding als Claude klaar is of op je wacht</label>
+          <label class="check"><input name="restore" type="checkbox" /> Verdergaan waar je was bij het opstarten</label>
           <label class="check">
             <input name="splash" type="checkbox" /> Opstartanimatie tonen 🔥
           </label>
@@ -115,12 +128,13 @@
           <span><kbd>Enter</kbd> project → Claude</span><span><kbd>Ctrl+Enter</kbd> Claude in deze map</span>
           <span><kbd>T</kbd> lege terminal</span><span><kbd>E</kbd> .env openen</span>
           <span><kbd>→ / ←</kbd> map open/dicht</span><span><kbd>F5</kbd> boom verversen</span>
-          <span><kbd>Ctrl+Tab</kbd> volgende tab</span><span><kbd>Ctrl+F4</kbd> tab sluiten</span>
-          <span><kbd>Ctrl+PgUp/PgDn</kbd> vorig/volgend project</span><span><kbd>Ctrl+Shift+T</kbd> nieuwe terminal</span>
+          <span><kbd>Ctrl+Tab</kbd> wisselen van project</span><span><kbd>Ctrl+F4</kbd> tab sluiten</span>
+          <span><kbd>Ctrl+PgUp/PgDn</kbd> vorige/volgende tab</span><span><kbd>Ctrl+Shift+T</kbd> nieuwe terminal</span>
           <span><kbd>Ctrl+S</kbd> bestand opslaan</span><span><kbd>Shift+Enter</kbd> nieuwe regel</span>
           <span><kbd>Ctrl+,</kbd> instellingen</span><span><kbd>Rechtermuis</kbd> kopiëren/plakken</span>
           <span><kbd>F3</kbd> issues</span><span><kbd>Enter</kbd> issue openen</span>
           <span><kbd>O</kbd> issue oppakken met Claude</span><span><kbd>G</kbd> openen op GitHub</span>
+          <span><kbd>Ctrl+P</kbd> project zoeken</span><span><kbd>Ctrl+Shift+N</kbd> nieuw project</span>
           <span><kbd>/</kbd> issues zoeken</span><span><kbd>Esc</kbd> terug naar lijst</span>
         </div>
       </div>
@@ -130,6 +144,40 @@
         <span class="version muted" id="app-version"></span>
         <button type="button" data-close class="ghost">Annuleren</button>
         <button type="submit" class="primary">Opslaan</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Switch project: Ctrl+Tab / Ctrl+P -->
+  <div id="switcher" class="modal-bg" hidden>
+    <div class="modal sw-box">
+      <input id="sw-input" placeholder="Zoek een project…" spellcheck="false" />
+      <div id="sw-list"></div>
+    </div>
+  </div>
+
+  <!-- New project -->
+  <div id="newproj" class="modal-bg" hidden>
+    <form id="newproj-form" class="modal np-box" autocomplete="off">
+      <div class="modal-head">🔥 Nieuw project
+        <button type="button" class="close" data-np-close title="Sluiten (Esc)">✕</button>
+      </div>
+      <div class="modal-body">
+        <label>Naam
+          <input name="name" spellcheck="false" placeholder="mijn-project" />
+        </label>
+        <div class="np-types">
+          <label class="check"><input type="radio" name="type" value="empty" checked /> Leeg project</label>
+          <label class="check" id="np-laravel"><input type="radio" name="type" value="laravel" /> Laravel</label>
+        </div>
+        <label class="check" id="np-git"><input type="checkbox" name="git" checked /> Git-repository aanmaken</label>
+        <small id="np-hint" hidden>De Laravel-installer opent in een terminal en stelt je daar een paar vragen.</small>
+        <div class="error" id="np-error"></div>
+      </div>
+      <div class="modal-foot">
+        <span class="spacer"></span>
+        <button type="button" data-np-close class="ghost">Annuleren</button>
+        <button type="submit" class="primary">Aanmaken</button>
       </div>
     </form>
   </div>
@@ -224,7 +272,10 @@
   <script src="../node_modules/@xterm/addon-web-links/lib/addon-web-links.js"></script>
   <script src="themes.js"></script>
   <script src="renderer.js"></script>
+  <script src="changes.js"></script>
   <script src="issues.js"></script>
+  <script src="switcher.js"></script>
+  <script src="newproject.js"></script>
   <script src="welcome.js"></script>
 </body>
 </html>

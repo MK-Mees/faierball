@@ -1,10 +1,13 @@
-const { app, BrowserWindow, ipcMain, clipboard, shell, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, clipboard, shell, dialog, Notification } = require('electron');
 const path = require('path');
 const fs = require('fs/promises');
 const fsSync = require('fs');
 const os = require('os');
 const pty = require('node-pty');
 const { execFile } = require('child_process');
+const claudeHooks = require('./lib/claude-hooks');
+const gitInfo = require('./lib/git');
+const projects = require('./lib/projects');
 
 // ---------- Settings ----------
 const guessRoot = () => {
@@ -18,6 +21,8 @@ const DEFAULTS = {
   claudeCmd: process.env.AI_EDITOR_CMD || 'claude --dangerously-skip-permissions',
   fontSize: 13,
   hideHeavy: false, // hide node_modules & vendor in the tree
+  notify: true, // Windows notification when Claude is done or needs input
+  restore: true, // reopen the tabs of last time and resume Claude
   splash: true, // play the fAIerball gif on startup
   theme: { preset: 'nacht', colors: {} }, // colors: overrides/resolved colors (see renderer/themes.js)
   issuePrompt: 'Pak GitHub issue #{number} op: "{title}". Lees eerst het issue met `gh issue view {number} --comments`, maak een nieuwe branch aan en implementeer het.',
@@ -39,6 +44,7 @@ const HEAVY = new Set(['node_modules', 'vendor']);
 
 let win;
 const sessions = new Map(); // id -> pty
+const sessionDirs = new Map(); // id -> cwd
 
 function inside(p) {
   if (!settings.root || !p) return false;
@@ -63,6 +69,7 @@ function createWindow() {
     },
   });
   win.setMenuBarVisibility(false);
+  win.on('focus', () => win.flashFrame(false));
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//i.test(url)) shell.openExternal(url);
     return { action: 'deny' };
@@ -70,20 +77,22 @@ function createWindow() {
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
 
   // Global shortcuts within the window, intercepted before xterm sees them.
+  // Ctrl+Tab is handled in renderer.js: intercepting it here would also swallow the key-up of Ctrl.
   win.webContents.on('before-input-event', (event, input) => {
-    if (input.type !== 'keyDown') return;
     const k = input.key;
+    if (input.type !== 'keyDown') return;
     let action = null;
     if (k === 'F1') action = 'focus-tree';
     else if (k === 'F2') action = 'focus-term';
-    else if (input.control && k === 'Tab') action = input.shift ? 'prev-tab' : 'next-tab';
     else if (input.control && k === 'F4') action = 'close-tab';
     else if (k === 'F5' && !input.control) action = 'refresh-tree';
     else if (input.control && k === ',') action = 'settings';
     else if (k === 'F3') action = 'focus-issues';
     else if (input.control && input.shift && k.toLowerCase() === 't') action = 'new-term';
-    else if (input.control && k === 'PageUp') action = 'prev-project';
-    else if (input.control && k === 'PageDown') action = 'next-project';
+    else if (input.control && k === 'PageUp') action = 'prev-tab';
+    else if (input.control && k === 'PageDown') action = 'next-tab';
+    else if (input.control && !input.alt && !input.shift && k.toLowerCase() === 'p') action = 'find-project';
+    else if (input.control && input.shift && k.toLowerCase() === 'n') action = 'new-project';
     else if (k === 'F12') { win.webContents.toggleDevTools(); event.preventDefault(); return; }
     if (action) {
       event.preventDefault();
@@ -94,6 +103,7 @@ function createWindow() {
   win.on('closed', () => {
     for (const p of sessions.values()) { try { p.kill(); } catch {} }
     sessions.clear();
+    claudeHooks.stop();
     win = null;
   });
 }
@@ -155,6 +165,8 @@ ipcMain.handle('settings:set', async (_e, patch) => {
   if (typeof patch.claudeCmd === 'string') next.claudeCmd = patch.claudeCmd.trim() || DEFAULTS.claudeCmd;
   if (patch.fontSize !== undefined) next.fontSize = Math.max(8, Math.min(28, parseInt(patch.fontSize, 10) || DEFAULTS.fontSize));
   if (patch.hideHeavy !== undefined) next.hideHeavy = !!patch.hideHeavy;
+  if (patch.notify !== undefined) next.notify = !!patch.notify;
+  if (patch.restore !== undefined) next.restore = !!patch.restore;
   if (patch.splash !== undefined) next.splash = !!patch.splash;
   if (patch.theme && typeof patch.theme === 'object') {
     const colors = {};
@@ -167,6 +179,7 @@ ipcMain.handle('settings:set', async (_e, patch) => {
   if (patch.onboarded !== undefined) next.onboarded = !!patch.onboarded;
   if (typeof patch.issuePrompt === 'string') next.issuePrompt = patch.issuePrompt.trim() || DEFAULTS.issuePrompt;
   settings = next;
+  watchRoot();
   await fs.mkdir(path.dirname(SETTINGS_FILE()), { recursive: true });
   await fs.writeFile(SETTINGS_FILE(), JSON.stringify(settings, null, 2));
   return settings;
@@ -204,6 +217,80 @@ ipcMain.handle('fs:exists', async (_e, file) => {
 });
 
 ipcMain.handle('shell:reveal', (_e, p) => { if (inside(p)) shell.showItemInFolder(p); });
+
+// Keep the project list up to date when folders appear or disappear (e.g. `laravel new`).
+let watcher = null;
+let watched = '';
+function watchRoot() {
+  if (settings.root === watched) return;
+  watcher?.close();
+  watcher = null;
+  watched = settings.root;
+  if (!watched) return;
+  let timer;
+  try {
+    watcher = fsSync.watch(watched, (type) => {
+      if (type !== 'rename') return;
+      clearTimeout(timer);
+      timer = setTimeout(() => win?.webContents.send('fs:changed'), 400);
+    });
+    watcher.on('error', () => { watcher?.close(); watcher = null; watched = ''; });
+  } catch { watched = ''; }
+}
+
+// ---------- Projects & git ----------
+ipcMain.handle('project:info', (_e, dir) => (inside(dir) ? projects.info(dir) : null));
+ipcMain.handle('project:open', async (_e, dir) => {
+  const i = inside(dir) && await projects.info(dir);
+  if (i) shell.openExternal(i.url);
+});
+ipcMain.handle('project:hasLaravel', () => projects.hasLaravel());
+ipcMain.handle('project:check', (_e, name) => projects.checkName(settings.root, name));
+ipcMain.handle('project:create', (_e, name, withGit) => projects.create(settings.root, name, withGit));
+ipcMain.handle('git:status', (_e, dir) => (inside(dir) ? gitInfo.status(dir) : { repo: false }));
+ipcMain.handle('git:diff', (_e, dir, file, old) => {
+  if (!inside(dir)) throw new Error('Buiten projectenmap');
+  return gitInfo.diff(dir, file, old);
+});
+
+// ---------- Claude status & Windows notifications ----------
+const toasts = new Map(); // tab id -> Notification (also keeps it alive so the click works)
+function dropToast(id) { toasts.get(id)?.close(); toasts.delete(id); }
+
+function onClaudeStatus(id, info) {
+  if (!win) return;
+  win.webContents.send('claude:status', id, info);
+  if (info.status === 'busy' || info.status === 'resumed') { dropToast(id); return; }
+  if (!settings.notify || win.isFocused() || !sessionDirs.has(id)) return;
+  win.flashFrame(true);
+  if (!Notification.isSupported()) return;
+  const name = path.relative(settings.root, sessionDirs.get(id)) || path.basename(settings.root);
+  const [title, fallback] = {
+    done: [`🔥 ${name} is klaar`, 'Claude is klaar met je opdracht.'],
+    waiting: [`✋ ${name} wacht op jou`, 'Claude heeft je antwoord nodig.'],
+    failed: [`⚠ ${name} is gestopt`, 'Er ging iets mis bij Claude.'],
+  }[info.status];
+  const text = info.message.replace(/[*_`#>]+/g, '').replace(/\s+/g, ' ').trim();
+  dropToast(id);
+  const n = new Notification({ title, body: text.length > 160 ? text.slice(0, 160) + '…' : text || fallback, icon: path.join(__dirname, 'build', 'icon.png') });
+  n.on('click', () => {
+    toasts.delete(id);
+    if (!win) return;
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+    win.webContents.send('claude:open', id);
+  });
+  toasts.set(id, n);
+  n.show();
+}
+
+/** Claude only resumes a conversation that still exists for this folder. */
+function canResume(cwd, sessionId) {
+  if (!/^[0-9a-f-]{36}$/i.test(sessionId || '')) return false;
+  const base = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
+  return fsSync.existsSync(path.join(base, 'projects', cwd.replace(/[^a-z0-9]/gi, '-'), sessionId + '.jsonl'));
+}
 
 // ---------- GitHub (via gh CLI token + ETag-cached REST calls) ----------
 const run = (cmd, args, opts = {}) => new Promise((resolve, reject) => {
@@ -303,9 +390,11 @@ ipcMain.handle('clip:read', () => clipboard.readText());
 ipcMain.handle('clip:write', (_e, text) => clipboard.writeText(text));
 
 // ---------- PTY ----------
-ipcMain.handle('pty:create', (_e, { id, cwd, cols, rows, command }) => {
+ipcMain.handle('pty:create', (_e, { id, cwd, cols, rows, command, resume }) => {
   if (!inside(cwd)) throw new Error('Buiten projectenmap');
-  const cmd = command === undefined ? settings.claudeCmd : command;
+  const cmd = command === undefined
+    ? claudeHooks.decorate(id, settings.claudeCmd, canResume(cwd, resume) ? resume : null)
+    : command;
   const args = ['-NoLogo', '-NoExit', '-ExecutionPolicy', 'Bypass']; // process-only: lets npm's claude.ps1 run on default Windows
   if (cmd) args.push('-Command', cmd);
   const p = pty.spawn('powershell.exe', args, {
@@ -317,9 +406,14 @@ ipcMain.handle('pty:create', (_e, { id, cwd, cols, rows, command }) => {
     useConpty: true,
   });
   sessions.set(id, p);
+  sessionDirs.set(id, cwd);
   p.onData((data) => win && win.webContents.send('pty:data', id, data));
   p.onExit(({ exitCode }) => {
+    if (sessions.has(id) && sessions.get(id) !== p) return;
     sessions.delete(id);
+    sessionDirs.delete(id);
+    claudeHooks.forget(id);
+    dropToast(id);
     win && win.webContents.send('pty:exit', id, exitCode);
   });
   return true;
@@ -334,6 +428,7 @@ ipcMain.on('pty:kill', (_e, id) => {
   if (p) { try { p.kill(); } catch {} sessions.delete(id); }
 });
 
+// Same id as the installed app, so notifications say "fAIerball" (with `npm start` this needs fAIerball to be installed).
 app.setAppUserModelId('nl.faierball.app');
 // ---------- Splash: play the fAIerball gif once on black, then show the app ----------
 const SPLASH_MS = 3300; // gif is 3.0s + short fade
@@ -356,6 +451,8 @@ function playSplash() {
 
 app.whenReady().then(async () => {
   loadSettings();
+  watchRoot();
+  await claudeHooks.start(app.getPath('userData'), onClaudeStatus);
   const splash = settings.splash !== false && !process.env.FAIERBALL_NO_SPLASH ? playSplash() : Promise.resolve();
   createWindow();
   const ready = new Promise((r) => win.once('ready-to-show', r));
