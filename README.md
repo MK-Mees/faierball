@@ -54,15 +54,6 @@ Je hebt een Claude-account nodig (Pro/Max-abonnement of API).
 
 Standaard start fAIerball Claude met `--dangerously-skip-permissions`: Claude vraagt dan niet om toestemming voor elke actie. Dat werkt sneller, maar Claude mag dan alles uitvoeren in je project. Je kunt dit bij de eerste start of later in ⚙ Instellingen uitzetten.
 
-## Ontwikkelen
-
-```bash
-npm install
-npm start               # app starten vanuit de broncode
-npm run dist            # installer bouwen in dist/
-npm run release         # nieuwe versie publiceren (patch); ook: minor, major, current
-```
-
-`npm run release` verhoogt het versienummer, maakt een git-tag, bouwt de installer en zet hem als GitHub Release online. Geïnstalleerde apps werken zichzelf bij bij de volgende start. Hiervoor moet je ingelogd zijn met `gh auth login`.
+---
 
 Gebouwd met Electron, xterm.js en node-pty. Lettertype in de opstartanimatie: [Rye](https://fonts.google.com/specimen/Rye) (SIL Open Font License).
