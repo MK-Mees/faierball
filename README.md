@@ -27,12 +27,13 @@
 - **Laravel Herd.** Open je `.test`-site, draai `migrate` of start `npm run dev` met één klik.
 - **`.env` en andere bestanden** bewerk je in een simpele editor (Ctrl+S om op te slaan).
 - **GitHub-issues live.** Zie de issues en PR's van het project waar je mee bezig bent, en pak er een op met één klik: Claude krijgt het issue meteen als opdracht.
+- **Pull requests mergen.** Zie of de checks geslaagd zijn en of er conflicten zijn, en merge zonder de app te verlaten.
 - **Thema's.** Nacht, Vuur, Bos, Oceaan en Licht, of kies je eigen kleuren.
 - **Engels of Nederlands.** De app start in het Engels; kies je taal in ⚙ Settings.
 - **Achtergrond in de chat.** Een draaiende fAIerball of je eigen foto, zo doorzichtig als je wilt.
 - **Werkt zichzelf bij.** Nieuwe versies worden automatisch gedownload.
 
-## Installeren
+## Installeren op Windows
 
 1. Download **`fAIerball-Setup-x.y.z.exe`** via [Releases](https://github.com/MK-Mees/faierball/releases/latest) en start hem.
 2. Windows laat waarschijnlijk een blauwe melding zien ("Windows heeft uw pc beschermd"). Klik dan op **Meer info → Toch uitvoeren**. De app is (nog) niet digitaal ondertekend.
@@ -40,6 +41,14 @@
    - je **projectenmap** kiezen;
    - controleren of **Claude Code** geïnstalleerd is (zo niet: `irm https://claude.ai/install.ps1 | iex` in PowerShell);
    - optioneel **GitHub** koppelen voor het issues-paneel (via de [GitHub CLI](https://cli.github.com)).
+
+## Installeren op een Mac
+
+1. Download via [Releases](https://github.com/MK-Mees/faierball/releases/latest) **`fAIerball-x.y.z-arm64.dmg`** (Apple Silicon: M1 en nieuwer) of **`fAIerball-x.y.z-x64.dmg`** (Intel). Open hem en sleep fAIerball naar **Programma's**.
+2. De app is (nog) niet ondertekend, dus macOS houdt hem de eerste keer tegen. Ga naar **Systeeminstellingen → Privacy en beveiliging** en klik onderaan op **Open toch**.
+3. Het welkomstscherm helpt je met de rest.
+
+Een nieuwe versie wordt gemeld in de app, maar die download en installeer je op een Mac zelf.
 
 Je hebt een Claude-account nodig (Pro/Max-abonnement of API).
 
@@ -60,7 +69,10 @@ Je hebt een Claude-account nodig (Pro/Max-abonnement of API).
 | `Ctrl+Shift+N` | Nieuw project |
 | `Ctrl+F4` | Tab sluiten |
 | `O` (in issues) | Issue oppakken met Claude |
+| `M` (in een pull request) | Mergen (vraagt eerst om bevestiging) |
 | `Ctrl+,` | Instellingen |
+
+Op een Mac gebruik je `⌘` in plaats van `Ctrl` (behalve bij `Ctrl+Tab`). Verder: `⌘1` / `⌘2` / `⌘3` voor de panelen, `⌘W` om een tab te sluiten en `⌥⌘←` / `⌥⌘→` voor de vorige / volgende tab.
 
 ## Over `--dangerously-skip-permissions`
 
