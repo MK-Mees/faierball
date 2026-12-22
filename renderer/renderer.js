@@ -22,6 +22,44 @@ const rel = (p) => p.slice(ROOT.length + 1);
 const projectOf = (p) => (p.length > ROOT.length ? ROOT + sep + rel(p).split(sep)[0] : ROOT);
 const parentDir = (p) => p.slice(0, p.lastIndexOf(sep));
 
+// ---------------- Small animations & confirmation dialog (the rest is CSS, see "Motion" in styles.css) ----------------
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+function fadeIn(el, from = 'translateY(-4px)') {
+  if (el && !calm.matches) el.animate([{ opacity: 0, transform: from }, { opacity: 1, transform: 'none' }], { duration: 150, easing: 'ease-out' });
+}
+
+const askEl = $('#ask');
+let askDone = null; // answers the open question
+/** In-app confirm(): resolves to true or false. */
+function ask({ title, body = '', ok }) {
+  askDone?.(false);
+  const prev = document.activeElement;
+  $('#ask-title').textContent = title;
+  $('#ask-body').textContent = body;
+  $('#ask-ok').textContent = ok;
+  askEl.hidden = false;
+  $('#ask-ok').focus();
+  return new Promise((resolve) => {
+    askDone = (answer) => {
+      askDone = null;
+      askEl.hidden = true;
+      if (prev?.closest('.modal-bg')) prev.focus(); else setFocus(focusSide);
+      resolve(answer);
+    };
+  });
+}
+$('#ask-ok').addEventListener('click', () => askDone?.(true));
+$('#ask-cancel').addEventListener('click', () => askDone?.(false));
+askEl.addEventListener('mousedown', (e) => { if (e.target === askEl) askDone?.(false); });
+window.addEventListener('keydown', (e) => {
+  if (!askDone) return;
+  if (e.key === 'Escape') askDone(false);
+  else if (e.key === 'Tab') (document.activeElement === $('#ask-ok') ? $('#ask-cancel') : $('#ask-ok')).focus();
+  else return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+}, true);
+
 // ---------------- Tree ----------------
 function makeNode(e, depth) {
   return { ...e, depth, expanded: false, loaded: false, children: [], project: e.dir && depth === 0 };
@@ -102,6 +140,7 @@ api.onClaudeStatus((id, { status, sessionId }) => {
 api.onClaudeOpen((id) => {
   const t = tabById.get(id);
   if (!t) return;
+  askDone?.(false);
   if (settingsOpen()) closeSettings(false);
   activateTab(t);
   setFocus('term');
@@ -163,6 +202,10 @@ async function toggle(node, open = !node.expanded) {
   }
   node.expanded = open;
   renderTree(node.path);
+  if (!open) return;
+  const at = visible.indexOf(node);
+  const rows = treeEl.children;
+  for (let i = at + 1; i < visible.length && i < at + 60 && visible[i].depth > node.depth; i++) fadeIn(rows[i]);
 }
 
 async function activate(node, ctrl) {
@@ -271,23 +314,37 @@ function addTab(t) {
   tabById.set(t.id, t);
 }
 
+const projEls = new Map(); // project -> element in the top row (kept, so it can animate)
+function projEl(p) {
+  const el = document.createElement('div');
+  el.className = 'ptab';
+  el.title = p;
+  el.dataset.p = p;
+  el.innerHTML = `${markHtml('')}<span class="label"></span><span class="n"></span><span class="x"></span>`;
+  el.querySelector('.label').textContent = projName(p);
+  el.querySelector('.x').textContent = '✕';
+  el.addEventListener('mousedown', (e) => { if (e.button === 1) { e.preventDefault(); closeProject(p); } });
+  el.addEventListener('click', (e) => {
+    if (e.target.classList.contains('x')) closeProject(p);
+    else { activateProject(p); setFocus('term'); }
+  });
+  projEls.set(p, el);
+  projtabsEl.appendChild(el);
+  return el;
+}
+
 function renderBars() {
   const cur = activeTab?.project;
-  projtabsEl.replaceChildren(...projOrder.map((p) => {
-    const el = document.createElement('div');
+  projEls.forEach((el, p) => { if (!projOrder.includes(p)) { el.remove(); projEls.delete(p); } });
+  projOrder.forEach((p) => {
+    const el = projEls.get(p) || projEl(p);
     const n = tabsOf(p).length;
-    el.className = 'ptab' + (p === cur ? ' active' : '');
-    el.title = p;
-    el.dataset.p = p;
-    el.innerHTML = `${markHtml(projStatus(p))}<span class="label"></span>${n > 1 ? `<span class="n">${n}</span>` : ''}<span class="x" title="${tr('Close project')}">✕</span>`;
-    el.querySelector('.label').textContent = projName(p);
-    el.addEventListener('mousedown', (e) => { if (e.button === 1) { e.preventDefault(); closeProject(p); } });
-    el.addEventListener('click', (e) => {
-      if (e.target.classList.contains('x')) closeProject(p);
-      else { activateProject(p); setFocus('term'); }
-    });
-    return el;
-  }));
+    el.classList.toggle('active', p === cur);
+    el.querySelector('.mark').outerHTML = markHtml(projStatus(p));
+    el.querySelector('.n').textContent = n;
+    el.querySelector('.n').hidden = n < 2;
+    el.querySelector('.x').title = tr('Close project');
+  });
   tabs.forEach((t) => { t.tabEl.hidden = t.project !== cur; });
   $('#tabs').hidden = !cur;
   $('#new-claude').hidden = !cur || tabsOf(cur).some((t) => isClaude(t) && t.path === cur && (!t.dead || t.lazy));
@@ -417,8 +474,11 @@ function openProject(p) {
   openTerminal(p);
 }
 
-function closeTab(t, { skipConfirm = false } = {}) {
-  if (!skipConfirm && t.kind === 'file' && t.modified && !confirm(tr('{name} has unsaved changes. Close anyway?', { name: t.title }))) return false;
+async function closeTab(t, { skipConfirm = false } = {}) {
+  if (!skipConfirm && t.kind === 'file' && t.modified) {
+    if (!(await ask({ title: tr('Close {name}?', { name: t.title }), body: tr('Your unsaved changes will be lost.'), ok: tr('Close') }))) return;
+    if (!tabById.has(t.id)) return;
+  }
   if (t.kind === 'term') { api.ptyKill(t.id); t.term.dispose(); }
   const siblings = tabsOf(t.project);
   const si = siblings.indexOf(t);
@@ -447,12 +507,11 @@ function closeTab(t, { skipConfirm = false } = {}) {
   renderTree();
   if (!tabs.length) setFocus('tree');
   saveSession();
-  return true;
 }
 
 const stopText = (n) => (n === 1 ? tr('{n} active session will be stopped.', { n }) : tr('{n} active sessions will be stopped.', { n }));
 
-function closeProject(p) {
+async function closeProject(p) {
   const list = tabsOf(p);
   const live = list.filter((t) => t.kind === 'term' && !t.dead).length;
   const dirty = list.filter((t) => t.modified).length;
@@ -460,9 +519,9 @@ function closeProject(p) {
     const parts = [];
     if (live) parts.push(stopText(live));
     if (dirty) parts.push(dirty === 1 ? tr('{n} file has not been saved.', { n: dirty }) : tr('{n} files have not been saved.', { n: dirty }));
-    if (!confirm(`${tr('Close {name}?', { name: projName(p) })}\n\n${parts.join('\n')}`)) return;
+    if (!(await ask({ title: tr('Close {name}?', { name: projName(p) }), body: parts.join('\n'), ok: tr('Close') }))) return;
   }
-  list.forEach((t) => closeTab(t, { skipConfirm: true }));
+  tabsOf(p).forEach((t) => closeTab(t, { skipConfirm: true }));
 }
 
 function cycleTab(dir) {
@@ -743,6 +802,7 @@ document.addEventListener('focusin', (e) => {
 api.onFsChanged(() => { if (ROOT && !window.welcomeOpen?.()) refreshTree().catch(() => {}); });
 
 function runShortcut(action) {
+  if (askDone) return;
   if (window.welcomeOpen?.() || window.newProjectOpen?.()) return;
   if (action === 'switch-commit') { window.switcher.commit(); return; }
   if (action === 'settings') return settingsOpen() ? closeSettings() : openSettings();
@@ -787,6 +847,7 @@ function flash(msg) {
   const el = $('#root-path');
   el.textContent = msg;
   el.style.color = 'var(--accent)';
+  fadeIn(el, 'none');
   clearTimeout(flashTimer);
   flashTimer = setTimeout(() => { el.textContent = ROOT; el.style.color = ''; }, 2500);
 }
@@ -813,8 +874,8 @@ let allowClose = false;
 window.addEventListener('beforeunload', (e) => {
   if (allowClose || !tabs.some((t) => t.modified)) return;
   e.returnValue = false;
-  setTimeout(() => {
-    if (confirm(tr('There are unsaved files. Quit anyway?'))) { allowClose = true; window.close(); }
+  setTimeout(async () => {
+    if (await ask({ title: tr('Quit fAIerball?'), body: tr('There are unsaved files.'), ok: tr('Quit') })) { allowClose = true; window.close(); }
   });
 });
 
@@ -1012,10 +1073,11 @@ async function startWorkspace() {
   api.onUpdateReady(show);
   api.updatePending().then((v) => v && show(v));
   $('#update-later').addEventListener('click', () => { toast.hidden = true; flash(tr('The update will be installed when you close fAIerball')); });
-  $('#update-now').addEventListener('click', () => {
+  $('#update-now').addEventListener('click', async () => {
     const live = tabs.filter((t) => t.kind === 'term' && !t.dead).length;
     const dirty = tabs.some((t) => t.modified);
-    if ((live || dirty) && !confirm(`${tr('Restart to update?')}${live ? '\n\n' + stopText(live) : ''}${dirty ? '\n' + tr('There are unsaved files.') : ''}`)) return;
+    const body = [live && stopText(live), dirty && tr('There are unsaved files.')].filter(Boolean).join('\n');
+    if (body && !(await ask({ title: tr('Restart to update?'), body, ok: tr('Restart') }))) return;
     allowClose = true;
     api.installUpdate();
   });

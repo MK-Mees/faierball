@@ -331,11 +331,10 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 /* ---------- Update toast ---------- */
 .toast { position: fixed; right: 16px; bottom: 16px; z-index: 40; display: flex; align-items: center; gap: 12px;
   background: var(--panel); border: 1px solid var(--accent); border-radius: 10px; padding: 10px 12px 10px 10px;
-  box-shadow: 0 12px 40px rgba(0, 0, 0, .45); animation: toast-in .3s ease-out; }
+  box-shadow: 0 12px 40px rgba(0, 0, 0, .45); }
 .toast img { width: 34px; height: 34px; border-radius: 50%; }
 .toast > div { display: flex; flex-direction: column; font-size: 12.5px; gap: 2px; }
 .toast button { font-size: 12px; padding: 5px 12px; }
-@keyframes toast-in { from { transform: translateY(20px); opacity: 0; } }
 
 /* ---------- Session marks ---------- */
 .mark { display: inline-block; flex-shrink: 0; font: 600 12px/1 "Segoe UI Emoji", "Segoe UI", sans-serif; }
@@ -405,3 +404,45 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .diff .del { background: color-mix(in srgb, var(--red) 14%, transparent); }
 .diff .hunk { color: var(--blue); background: var(--hover); margin-top: 6px; }
 .chg-name { padding: 8px 12px; font-size: 12px; overflow-wrap: anywhere; border-bottom: 1px solid var(--line); }
+
+/* ---------- Confirmation ---------- */
+.ask-box { width: 400px; }
+.ask-box .modal-body { gap: 8px; }
+.ask-box b { font-size: 15px; overflow-wrap: anywhere; }
+#ask-body { white-space: pre-line; line-height: 1.5; }
+#ask-body:empty { display: none; }
+
+/* ---------- Motion ----------
+   Short on purpose. Pop-ups also fade out: "display" waits for the transition (allow-discrete), so [hidden] keeps
+   working as usual. Never animate the width of a terminal: every step would redraw Claude. */
+button, .tab, .ptab, .tab .x, .ptab .x, .row .play { transition: background-color .12s, color .12s, border-color .12s, opacity .12s; }
+button:active:not(:disabled) { transform: scale(.97); }
+
+.modal-bg { transition: opacity .16s ease-out, display .16s allow-discrete; }
+.modal { transition: transform .2s cubic-bezier(.2, .9, .3, 1); }
+.modal-bg[hidden] { opacity: 0; pointer-events: none; }
+.modal-bg[hidden] .modal { transform: translateY(8px) scale(.98); }
+#switcher { transition-duration: .1s; }
+.toast { transition: opacity .25s ease-out, transform .25s cubic-bezier(.2, .9, .3, 1), display .25s allow-discrete; }
+.toast[hidden] { opacity: 0; transform: translateY(20px); pointer-events: none; }
+@starting-style {
+  .modal-bg:not([hidden]) { opacity: 0; }
+  .modal-bg:not([hidden]) .modal { transform: translateY(12px) scale(.97); }
+  .toast:not([hidden]) { opacity: 0; transform: translateY(20px); }
+}
+
+@keyframes fade { from { opacity: 0; } }
+@keyframes from-left { from { opacity: 0; transform: translateX(-10px); } }
+@keyframes from-right { from { opacity: 0; transform: translateX(14px); } }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+.view.active, #view-splitter { animation: fade .14s ease-out; }
+.view.right { animation: from-right .18s ease-out; }
+.tab, .ptab { animation: from-left .16s ease-out; }
+#empty { animation: rise .3s ease-out; }
+#issues { animation: from-right .18s ease-out; }
+#iss-detail, #chg-diff { animation: from-right .16s ease-out; }
+#iss-list, #chg-list { animation: fade .16s ease-out; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}

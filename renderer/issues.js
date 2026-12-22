@@ -1,4 +1,4 @@
-/* global api, $, tr, I18N, tabs, activeTab, visible, selIdx, focusSide, ROOT, SETTINGS, projectOf, openTerminal, activateTab, setFocus */
+/* global api, $, tr, I18N, fadeIn, tabs, activeTab, visible, selIdx, focusSide, ROOT, SETTINGS, projectOf, openTerminal, activateTab, setFocus */
 // Issues / PR panel: live GitHub issues for the project in context.
 (() => {
   const POLL_MS = 20000;
@@ -341,7 +341,7 @@
     panel.classList.toggle('changes', kind === 'changes');
     panel.querySelectorAll('.iss-kinds button').forEach((b) => b.classList.toggle('on', b.dataset.kind === kind));
     if (kind === 'changes') { window.changesPanel.refresh(); window.changesPanel.focus(); return; }
-    if (!detailEl.hidden) showList(); else render();
+    if (!detailEl.hidden) showList(); else { render(); fadeIn(listEl, 'none'); }
   }
   panel.querySelectorAll('.iss-kinds button').forEach((b) => b.addEventListener('click', () => switchKind(b.dataset.kind)));
   $('#iss-refresh').addEventListener('click', () => { loadList(); if (st.detail) loadDetail(st.detail.number, true); });

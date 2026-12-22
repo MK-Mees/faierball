@@ -193,6 +193,18 @@
     </form>
   </div>
 
+  <!-- Confirmation (instead of the Windows dialog) -->
+  <div id="ask" class="modal-bg" role="alertdialog" aria-labelledby="ask-title" aria-describedby="ask-body" hidden>
+    <div class="modal ask-box">
+      <div class="modal-body"><b id="ask-title"></b><div id="ask-body" class="muted"></div></div>
+      <div class="modal-foot">
+        <span class="spacer"></span>
+        <button type="button" class="ghost" id="ask-cancel">Cancel</button>
+        <button type="button" class="primary" id="ask-ok"></button>
+      </div>
+    </div>
+  </div>
+
   <!-- Update available -->
   <div id="update-toast" class="toast" hidden>
     <img src="../build/icon-64.png" alt="" />
