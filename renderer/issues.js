@@ -94,7 +94,7 @@
     detailEl.hidden = true; listEl.hidden = false;
     window.changesPanel?.refresh();
     if (!p) { repoEl.textContent = 'Issues'; render(); return; }
-    repoEl.textContent = p.slice(p.lastIndexOf('\\') + 1);
+    repoEl.textContent = p.slice(p.lastIndexOf(sep) + 1);
     render();
     const repo = await api.ghRepo(p);
     if (my !== seq) return;

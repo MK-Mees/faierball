@@ -1,4 +1,4 @@
-/* global api, $, tr, openFile, setFocus */
+/* global api, $, tr, sep, openFile, setFocus */
 // Changes panel: what is different from the last commit in the project in context.
 (() => {
   const POLL_MS = 4000;
@@ -115,7 +115,7 @@
     diffEl.scrollTop = silent ? top : 0;
   }
 
-  const openCurrent = () => open && open.kind !== 'D' && openFile(data.top + '\\' + open.path.replace(/\//g, '\\'));
+  const openCurrent = () => open && open.kind !== 'D' && openFile(data.top + sep + open.path.replace(/\//g, sep));
 
   listEl.addEventListener('click', (e) => {
     const row = e.target.closest('.chg');

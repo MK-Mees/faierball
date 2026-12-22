@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, clipboard, shell, dialog, Notification } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, clipboard, shell, dialog, Notification } = require('electron');
 const path = require('path');
 const fs = require('fs/promises');
 const fsSync = require('fs');
@@ -9,6 +9,7 @@ const claudeHooks = require('./lib/claude-hooks');
 const gitInfo = require('./lib/git');
 const projects = require('./lib/projects');
 const background = require('./lib/background');
+const { isMac, isWin, which, macPath, terminal } = require('./lib/platform');
 const { tr, setLang, LANGS } = require('./lib/i18n');
 
 // ---------- Settings ----------
@@ -28,7 +29,7 @@ const DEFAULTS = {
   claudeCmd: process.env.AI_EDITOR_CMD || 'claude --dangerously-skip-permissions',
   fontSize: 13,
   hideHeavy: false, // hide node_modules & vendor in the tree
-  notify: true, // Windows notification when Claude is done or needs input
+  notify: true, // notification when Claude is done or needs input
   restore: true, // reopen the tabs of last time and resume Claude
   background: background.normalize({}), // behind the Claude chats: spinning ball, own picture or none
   splash: true, // play the fAIerball gif on startup
@@ -56,6 +57,7 @@ function loadSettings() {
   applyLanguage(settings);
 }
 
+const WINDOW_ICON = isWin ? { icon: path.join(__dirname, 'build', 'icon.ico') } : {}; // macOS takes it from the app itself
 const HEAVY = new Set(['node_modules', 'vendor']);
 
 let win;
@@ -77,14 +79,14 @@ function createWindow() {
     backgroundColor: settings.theme?.colors?.bg || '#16161e',
     autoHideMenuBar: true,
     title: 'fAIerball',
-    icon: path.join(__dirname, 'build', 'icon.ico'),
+    ...WINDOW_ICON,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
     },
   });
-  win.setMenuBarVisibility(false);
+  if (!isMac) win.setMenuBarVisibility(false);
   win.on('focus', () => win.flashFrame(false));
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//i.test(url)) shell.openExternal(url);
@@ -96,20 +98,26 @@ function createWindow() {
   // Ctrl+Tab is handled in renderer.js: intercepting it here would also swallow the key-up of Ctrl.
   win.webContents.on('before-input-event', (event, input) => {
     const k = input.key;
+    const mod = isMac ? input.meta : input.control;
     if (input.type !== 'keyDown') return;
     let action = null;
     if (k === 'F1') action = 'focus-tree';
     else if (k === 'F2') action = 'focus-term';
+    else if (isMac && mod && !input.alt && !input.shift && ['1', '2', '3'].includes(k)) action = ['focus-tree', 'focus-term', 'focus-issues'][k - 1]; // F-keys need fn on a Mac
+    else if (isMac && mod && !input.alt && !input.shift && k.toLowerCase() === 'w') action = 'close-tab';
+    else if (isMac && mod && !input.alt && !input.shift && k.toLowerCase() === 'r') action = 'refresh-tree';
+    else if (isMac && mod && input.alt && k === 'ArrowLeft') action = 'prev-tab';
+    else if (isMac && mod && input.alt && k === 'ArrowRight') action = 'next-tab';
     else if (input.control && k === 'F4') action = 'close-tab';
     else if (k === 'F5' && !input.control) action = 'refresh-tree';
-    else if (input.control && k === ',') action = 'settings';
+    else if (mod && k === ',') action = 'settings';
     else if (k === 'F3') action = 'focus-issues';
-    else if (input.control && input.shift && k.toLowerCase() === 't') action = 'new-term';
-    else if (input.control && !input.alt && k === '\\') action = 'split';
+    else if (mod && input.shift && k.toLowerCase() === 't') action = 'new-term';
+    else if (mod && !input.alt && k === '\\') action = 'split';
     else if (input.control && k === 'PageUp') action = 'prev-tab';
     else if (input.control && k === 'PageDown') action = 'next-tab';
-    else if (input.control && !input.alt && !input.shift && k.toLowerCase() === 'p') action = 'find-project';
-    else if (input.control && input.shift && k.toLowerCase() === 'n') action = 'new-project';
+    else if (mod && !input.alt && !input.shift && k.toLowerCase() === 'p') action = 'find-project';
+    else if (mod && input.shift && k.toLowerCase() === 'n') action = 'new-project';
     else if (k === 'F12') { win.webContents.toggleDevTools(); event.preventDefault(); return; }
     if (action) {
       event.preventDefault();
@@ -131,8 +139,9 @@ ipcMain.handle('fs:root', () => (settings.root ? path.resolve(settings.root) : '
 ipcMain.handle('app:version', () => app.getVersion());
 
 // ---------- First-run checks ----------
-// Re-read PATH from the registry so tools installed while the app is open are found (also by new terminals).
+// Re-read PATH (registry or login shell) so tools installed while the app is open are found (also by new terminals).
 async function refreshPath() {
+  if (isMac) { process.env.PATH = await macPath(); return; }
   try {
     const p = await run('powershell.exe', ['-NoLogo', '-NoProfile', '-Command',
       "[Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')"]);
@@ -144,10 +153,12 @@ ipcMain.handle('setup:check', async () => {
   await refreshPath();
   const out = { claude: { ok: false }, gh: { installed: false, authed: false } };
   try {
-    const src = await run('powershell.exe', ['-NoLogo', '-NoProfile', '-Command', '(Get-Command claude -ErrorAction Stop).Source']);
+    const src = isMac ? await which('claude') : await run('powershell.exe', ['-NoLogo', '-NoProfile', '-Command', '(Get-Command claude -ErrorAction Stop).Source']);
+    if (!src) throw new Error('not found');
     out.claude = { ok: true, path: src };
     try {
-      out.claude.version = (await run('powershell.exe', ['-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', 'claude --version'], { timeout: 20000 })).split('\n')[0];
+      const [cmd, args] = isMac ? [src, ['--version']] : ['powershell.exe', ['-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', 'claude --version']];
+      out.claude.version = (await run(cmd, args, { timeout: 20000 })).split('\n')[0];
     } catch {}
   } catch {}
   try {
@@ -163,7 +174,14 @@ ipcMain.handle('setup:check', async () => {
   return out;
 });
 
-ipcMain.handle('setup:ghLogin', () => {
+ipcMain.handle('setup:ghLogin', async () => {
+  if (isMac) { // Terminal opens .command files, without asking permission to control it
+    const file = path.join(app.getPath('userData'), 'github-login.command');
+    await fs.writeFile(file, '#!/bin/zsh -il\ngh auth login --web --git-protocol https\n');
+    await fs.chmod(file, 0o755);
+    await shell.openPath(file);
+    return;
+  }
   // Open a real console window for the interactive `gh auth login` flow.
   const { spawn } = require('child_process');
   spawn('cmd.exe', ['/c', 'start', 'GitHub login', 'powershell.exe', '-NoExit', '-Command', 'gh auth login --web --git-protocol https'], {
@@ -175,7 +193,7 @@ ipcMain.handle('settings:get', () => ({ ...settings, defaults: DEFAULTS }));
 ipcMain.handle('settings:set', async (_e, patch) => {
   const next = { ...settings };
   if (typeof patch.root === 'string') {
-    const r = path.resolve(patch.root.trim());
+    const r = path.resolve(patch.root.trim().replace(/^~(?=$|[\\/])/, () => os.homedir()));
     const st = await fs.stat(r).catch(() => null);
     if (!st || !st.isDirectory()) throw new Error(tr('Folder does not exist: {path}', { path: r }));
     next.root = r;
@@ -222,7 +240,7 @@ ipcMain.handle('fs:list', async (_e, dir) => {
   if (!inside(dir)) throw new Error(tr('Outside the projects folder'));
   const entries = await fs.readdir(dir, { withFileTypes: true });
   return entries
-    .filter((e) => e.name !== '.git' && e.name !== 'desktop.ini' && !(settings.hideHeavy && e.isDirectory() && HEAVY.has(e.name)))
+    .filter((e) => e.name !== '.git' && e.name !== 'desktop.ini' && e.name !== '.DS_Store' && !(settings.hideHeavy && e.isDirectory() && HEAVY.has(e.name)))
     .map((e) => ({ name: e.name, path: path.join(dir, e.name), dir: e.isDirectory() }))
     .sort((a, b) => (a.dir === b.dir ? a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) : a.dir ? -1 : 1));
 });
@@ -282,7 +300,7 @@ ipcMain.handle('git:diff', (_e, dir, file, old) => {
   return gitInfo.diff(dir, file, old);
 });
 
-// ---------- Claude status & Windows notifications ----------
+// ---------- Claude status & notifications ----------
 const toasts = new Map(); // tab id -> Notification (also keeps it alive so the click works)
 function dropToast(id) { toasts.get(id)?.close(); toasts.delete(id); }
 
@@ -301,7 +319,7 @@ function onClaudeStatus(id, info) {
   }[info.status];
   const text = info.message.replace(/[*_`#>]+/g, '').replace(/\s+/g, ' ').trim();
   dropToast(id);
-  const n = new Notification({ title, body: text.length > 160 ? text.slice(0, 160) + '…' : text || fallback, icon: path.join(__dirname, 'build', 'icon.png') });
+  const n = new Notification({ title, body: text.length > 160 ? text.slice(0, 160) + '…' : text || fallback, ...(isMac ? {} : { icon: path.join(__dirname, 'build', 'icon.png') }) });
   n.on('click', () => {
     toasts.delete(id);
     if (!win) return;
@@ -424,14 +442,13 @@ ipcMain.handle('pty:create', (_e, { id, cwd, cols, rows, command, resume }) => {
   const cmd = command === undefined
     ? claudeHooks.decorate(id, settings.claudeCmd, canResume(cwd, resume) ? resume : null)
     : command;
-  const args = ['-NoLogo', '-NoExit', '-ExecutionPolicy', 'Bypass']; // process-only: lets npm's claude.ps1 run on default Windows
-  if (cmd) args.push('-Command', cmd);
-  const p = pty.spawn('powershell.exe', args, {
+  const { file, args } = terminal(cmd);
+  const p = pty.spawn(file, args, {
     name: 'xterm-256color',
     cols: cols || 120,
     rows: rows || 30,
     cwd,
-    env: { ...process.env, COLORTERM: 'truecolor', TERM_PROGRAM: 'faierball' },
+    env: { ...(isMac ? { LANG: 'en_US.UTF-8' } : {}), ...process.env, COLORTERM: 'truecolor', TERM_PROGRAM: 'faierball' },
     useConpty: true,
   });
   sessions.set(id, p);
@@ -461,11 +478,14 @@ ipcMain.on('pty:kill', (_e, id) => {
 // needs its own: Electron makes an "Electron" shortcut for it, which would otherwise take over the installed app's notifications.
 const TOAST_ID = app.isPackaged ? 'nl.faierball.app' : 'nl.faierball.app.dev';
 const TOAST_CLSID = app.isPackaged ? '{80081684-D4B2-446F-82EE-6330A7DE87AD}' : '{5BB6F891-43AC-4FBB-9AB5-F94CB6B01194}'; // fixed, otherwise it differs per run
-app.setAppUserModelId(TOAST_ID);
-app.setToastActivatorCLSID(TOAST_CLSID);
+if (isWin) {
+  app.setAppUserModelId(TOAST_ID);
+  app.setToastActivatorCLSID(TOAST_CLSID);
+}
 
 /** Electron leaves an existing shortcut as it is; with another CLSID a click starts a second app instead of reaching this one. */
 function fixToastShortcut() {
+  if (!isWin) return;
   const lnk = path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', app.isPackaged ? 'fAIerball.lnk' : 'Electron.lnk');
   try {
     const cur = shell.readShortcutLink(lnk);
@@ -482,7 +502,7 @@ function playSplash() {
     const s = new BrowserWindow({
       width: 720, height: 405, frame: false, resizable: false, movable: true, show: false, center: true,
       backgroundColor: '#000000', alwaysOnTop: true, title: 'fAIerball',
-      icon: path.join(__dirname, 'build', 'icon.ico'),
+      ...WINDOW_ICON,
       webPreferences: { contextIsolation: true, nodeIntegration: false },
     });
     const done = () => { if (!s.isDestroyed()) s.close(); resolve(); };
@@ -493,24 +513,36 @@ function playSplash() {
   });
 }
 
+/** macOS always has a menu bar. No Close or Reload in it: those would stop every session. */
+function macMenu() {
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    { role: 'appMenu' },
+    { role: 'editMenu' },
+    { label: 'Window', submenu: [{ role: 'minimize' }, { role: 'zoom' }, { role: 'togglefullscreen' }] },
+  ]));
+}
+
 app.whenReady().then(async () => {
+  if (isMac) macMenu();
   loadSettings();
   fixToastShortcut();
   watchRoot();
   await claudeHooks.start(app.getPath('userData'), onClaudeStatus);
   const splash = settings.splash !== false && !process.env.FAIERBALL_NO_SPLASH ? playSplash() : Promise.resolve();
+  if (isMac) await refreshPath(); // before the first terminal or gh call
   createWindow();
   const ready = new Promise((r) => win.once('ready-to-show', r));
   await Promise.all([splash, ready]);
   if (win && !win.isDestroyed()) { win.show(); win.focus(); }
   setupAutoUpdate();
 });
-app.on('window-all-closed', () => app.quit());
+app.on('window-all-closed', () => { if (win !== undefined) app.quit(); }); // undefined: only the splash was open so far
 
 // ---------- Auto-update via GitHub Releases (only in the installed app) ----------
 let updateReady = null;
 function setupAutoUpdate() {
   if (!app.isPackaged) return;
+  if (isMac) { setupMacUpdate(); return; }
   let autoUpdater;
   try { ({ autoUpdater } = require('electron-updater')); } catch { return; }
   autoUpdater.autoDownload = false; // see update-available
@@ -526,5 +558,31 @@ function setupAutoUpdate() {
   setTimeout(check, 5000);
   setInterval(check, 30 * 60 * 1000);
   ipcMain.handle('update:install', () => autoUpdater.quitAndInstall());
+}
+
+/** macOS only installs updates of signed apps, so there we point to the download instead. */
+function setupMacUpdate() {
+  let url = '';
+  const newer = (a, b) => {
+    const [x, y] = [a, b].map((v) => v.split('.').map(Number));
+    const i = x.findIndex((n, j) => n !== y[j]);
+    return i >= 0 && x[i] > y[i];
+  };
+  const check = async () => {
+    try {
+      const r = await fetch('https://api.github.com/repos/MK-Mees/faierball/releases/latest', { headers: { 'User-Agent': 'faierball' } });
+      if (!r.ok) return;
+      const rel = await r.json();
+      const v = rel.tag_name.replace(/^v/, '');
+      const dmg = rel.assets.find((a) => a.name === `fAIerball-${v}-${process.arch}.dmg`); // built a bit later than the Windows version
+      if (!dmg || v === updateReady || !newer(v, app.getVersion())) return;
+      url = dmg.browser_download_url;
+      updateReady = v;
+      win?.webContents.send('update:ready', v);
+    } catch {} // offline etc. → try again later
+  };
+  setTimeout(check, 5000);
+  setInterval(check, 30 * 60 * 1000);
+  ipcMain.handle('update:install', () => url && shell.openExternal(url));
 }
 ipcMain.handle('update:pending', () => updateReady);

@@ -17,7 +17,9 @@ const tabById = new Map();
 let activeTab = null;
 let nextId = 1;
 
-const sep = '\\';
+const isMac = api.platform === 'darwin';
+const sep = api.platform === 'win32' ? '\\' : '/';
+const modKey = (e) => (isMac ? e.metaKey : e.ctrlKey); // Cmd on a Mac, Ctrl elsewhere
 const rel = (p) => p.slice(ROOT.length + 1);
 const projectOf = (p) => (p.length > ROOT.length ? ROOT + sep + rel(p).split(sep)[0] : ROOT);
 const parentDir = (p) => p.slice(0, p.lastIndexOf(sep));
@@ -236,13 +238,13 @@ treeEl.addEventListener('keydown', async (e) => {
         for (let i = selIdx - 1; i >= 0; i--) if (visible[i].depth === n.depth - 1) { select(i); break; }
       }
       break;
-    case 'Enter': await activate(n, e.ctrlKey); break;
+    case 'Enter': await activate(n, modKey(e)); break;
     case ' ': if (n?.dir) await toggle(n); else if (n) openFile(n.path); break;
     case 't': case 'T': if (n) openTerminal(n.dir ? n.path : parentDir(n.path), ''); break;
     case 'e': case 'E': if (n) openEnv(n); break;
     default: {
       // type-ahead: jump to next entry starting with this letter (except t/e shortcuts)
-      if (e.key.length === 1 && !e.ctrlKey && !e.altKey) {
+      if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
         const ch = e.key.toLowerCase();
         for (let k = 1; k <= visible.length; k++) {
           const i = (selIdx + k) % visible.length;
@@ -572,7 +574,7 @@ async function openTerminal(cwd, command, opts = {}) {
   }
 
   const term = new Terminal({
-    fontFamily: '"Cascadia Mono", "Cascadia Code", Consolas, monospace',
+    fontFamily: '"Cascadia Mono", "Cascadia Code", Consolas, Menlo, monospace',
     fontSize: SETTINGS.fontSize || 13, lineHeight: 1.1, cursorBlink: true, scrollback: 10000, theme: termTheme(undefined, command === undefined),
     allowTransparency: command === undefined, allowProposedApi: true,
   });
@@ -586,12 +588,13 @@ async function openTerminal(cwd, command, opts = {}) {
   term.attachCustomKeyEventHandler((e) => {
     if (e.type !== 'keydown') return true;
     const k = e.key.toLowerCase();
-    if (e.ctrlKey && k === 'v') {
+    if (modKey(e) && k === 'v') {
       e.preventDefault();
       api.clipRead().then((txt) => txt && term.paste(txt));
       return false;
     }
-    if (e.ctrlKey && k === 'c' && term.hasSelection()) {
+    if (modKey(e) && k === 'c' && term.hasSelection()) {
+      e.preventDefault();
       api.clipWrite(term.getSelection()); term.clearSelection();
       return false;
     }
@@ -751,7 +754,7 @@ async function openFile(file, focus = true) {
   const setMod = (m) => { t.modified = m; t.tabEl.querySelector('.mod').textContent = m ? '●' : ''; };
   ta.addEventListener('input', () => setMod(true));
   ta.addEventListener('keydown', async (e) => {
-    if (e.ctrlKey && e.key.toLowerCase() === 's') {
+    if (modKey(e) && e.key.toLowerCase() === 's') {
       e.preventDefault();
       try {
         await api.write(file, ta.value);
@@ -1073,13 +1076,17 @@ async function startWorkspace() {
 (() => {
   const toast = $('#update-toast');
   let ready = null;
-  const label = () => { if (ready) $('#update-version').textContent = tr('fAIerball v{v} has been downloaded.', { v: ready }); };
+  const label = () => {
+    if (ready) $('#update-version').textContent = tr(isMac ? 'fAIerball v{v} is available.' : 'fAIerball v{v} has been downloaded.', { v: ready });
+    if (isMac) $('#update-now').textContent = tr('Download');
+  };
   const show = (v) => { ready = v; label(); toast.hidden = false; };
   document.addEventListener('langchange', label);
   api.onUpdateReady(show);
   api.updatePending().then((v) => v && show(v));
-  $('#update-later').addEventListener('click', () => { toast.hidden = true; flash(tr('The update will be installed when you close fAIerball')); });
+  $('#update-later').addEventListener('click', () => { toast.hidden = true; if (!isMac) flash(tr('The update will be installed when you close fAIerball')); });
   $('#update-now').addEventListener('click', async () => {
+    if (isMac) { toast.hidden = true; api.installUpdate(); return; } // opens the download
     const live = tabs.filter((t) => t.kind === 'term' && !t.dead).length;
     const dirty = tabs.some((t) => t.modified);
     const body = [live && stopText(live), dirty && tr('There are unsaved files.')].filter(Boolean).join('\n');

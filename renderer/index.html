@@ -207,7 +207,7 @@
     </form>
   </div>
 
-  <!-- Confirmation (instead of the Windows dialog) -->
+  <!-- Confirmation (instead of the system dialog) -->
   <div id="ask" class="modal-bg" role="alertdialog" aria-labelledby="ask-title" aria-describedby="ask-body" hidden>
     <div class="modal ask-box">
       <div class="modal-body"><b id="ask-title"></b><div id="ask-body" class="muted"></div></div>
@@ -242,7 +242,7 @@
           <div class="step-n">1</div>
           <div class="step-body">
             <h3>Where are your projects?</h3>
-            <p class="muted">Choose the folder that contains all your project folders, for example <code>C:\Projects</code> or your Herd folder.</p>
+            <p class="muted">Choose the folder that contains all your project folders, for example <code data-mac="~/Projects">C:\Projects</code> or your Herd folder.</p>
             <div class="row-input">
               <input name="root" spellcheck="false" placeholder="Choose a folder…" />
               <button type="button" id="w-pick">Browse…</button>
@@ -258,7 +258,7 @@
             <div class="w-status" id="w-claude-status">Checking…</div>
             <div class="w-help" id="w-claude-help" hidden>
               <p class="muted">Install Claude Code by pasting this into PowerShell:</p>
-              <div class="cmd"><code>irm https://claude.ai/install.ps1 | iex</code><button type="button" data-copy="irm https://claude.ai/install.ps1 | iex">Copy</button></div>
+              <div class="cmd"><code data-mac="curl -fsSL https://claude.ai/install.sh | bash">irm https://claude.ai/install.ps1 | iex</code><button type="button" data-mac-copy="curl -fsSL https://claude.ai/install.sh | bash" data-copy="irm https://claude.ai/install.ps1 | iex">Copy</button></div>
               <p class="muted"><a data-href="https://code.claude.com/docs/en/setup">Installation instructions</a> · then:
                 <button type="button" class="linkbtn" data-recheck>check again</button></p>
             </div>
@@ -272,7 +272,7 @@
             <div class="w-status" id="w-gh-status">Checking…</div>
             <div class="w-help" id="w-gh-install" hidden>
               <p class="muted">Install the GitHub CLI:</p>
-              <div class="cmd"><code>winget install --id GitHub.cli</code><button type="button" data-copy="winget install --id GitHub.cli">Copy</button></div>
+              <div class="cmd"><code data-mac="brew install gh">winget install --id GitHub.cli</code><button type="button" data-mac-copy="brew install gh" data-copy="winget install --id GitHub.cli">Copy</button></div>
               <p class="muted"><a data-href="https://cli.github.com">cli.github.com</a> · then:
                 <button type="button" class="linkbtn" data-recheck>check again</button></p>
             </div>
