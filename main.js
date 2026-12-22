@@ -446,7 +446,7 @@ function playSplash() {
     s.once('ready-to-show', () => { s.show(); setTimeout(done, SPLASH_MS); });
     s.webContents.once('did-fail-load', done);
     setTimeout(done, SPLASH_MS + 4000); // safety net
-    s.loadFile(path.join(__dirname, 'renderer', 'splash.html'));
+    s.loadFile(path.join(__dirname, 'renderer', 'splash.html'), { query: { v: app.getVersion() } });
   });
 }
 

@@ -1,3 +1,5 @@
+document.getElementById('version').textContent = 'v' + new URLSearchParams(location.search).get('v');
+
 // Start the CSS timeline when the gif and the BBQ font are ready, so the name lands on the bang (~600ms).
 const gif = document.getElementById('gif');
 Promise.all([

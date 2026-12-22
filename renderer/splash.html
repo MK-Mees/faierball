@@ -29,6 +29,10 @@
       -webkit-background-clip: text; background-clip: text; color: transparent; }
     .go .name { animation: slam .5s cubic-bezier(.18, 1.35, .4, 1) .62s forwards; }
 
+    .credit { position: absolute; left: 0; right: 0; bottom: 14px; text-align: center; opacity: 0;
+      font: 600 13px "Segoe UI", sans-serif; letter-spacing: .4px; color: #ffd9a0; text-shadow: 0 1px 4px #000, 0 0 10px #000; }
+    .go .credit { animation: in .4s ease-out 1.1s forwards; }
+
     @keyframes in { to { opacity: 1; } }
     @keyframes out { from { opacity: 1; } to { opacity: 0; } }
     @keyframes slam {
@@ -54,6 +58,7 @@
     <img id="gif" src="../build/splash.gif" alt="" />
     <div class="flash"></div>
     <div class="glow"><span class="name">f<span class="ai">AI</span>erball</span></div>
+    <div class="credit"><span id="version"></span> · Gefrituurd in Groningen</div>
   </div>
   <script src="splash.js"></script>
 </body>

@@ -970,7 +970,7 @@ async function startWorkspace() {
   if (document.readyState === 'loading') await new Promise((r) => document.addEventListener('DOMContentLoaded', r, { once: true }));
   SETTINGS = await api.getSettings();
   applyTheme(SETTINGS.theme);
-  api.version().then((v) => { $('#app-version').textContent = 'fAIerball v' + v; });
+  api.version().then((v) => { $('#app-version').textContent = 'fAIerball v' + v; $('#empty-version').textContent = 'v' + v; });
   ROOT = await api.root();
   if (!SETTINGS.onboarded || !ROOT) { window.showWelcome(); return; }
   await startWorkspace();
