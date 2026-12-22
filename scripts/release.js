@@ -33,14 +33,15 @@ try { token = out('gh auth token'); } catch {
 
 if (bump === 'current') {
   const tag = 'v' + version();
-  if (!out(`git tag --list ${tag}`)) sh(`git tag ${tag}`);
+  if (!out(`git tag --list ${tag}`)) sh(`git tag -a ${tag} -m "Release ${tag}"`);
 } else {
   sh(`npm version ${bump} -m "Release v%s"`); // bumps package.json, commits and tags vX.Y.Z
 }
 
 const v = version();
 console.log(`\n🔥 fAIerball v${v} bouwen en publiceren…\n`);
-sh('git push --follow-tags');
+sh('git push');
+sh(`git push origin v${v}`); // the GitHub release needs the tag to exist remotely
 sh('npx electron-builder --win nsis --x64 --publish always', { env: { ...process.env, GH_TOKEN: token } });
 console.log(`\n✓ v${v} staat online: https://github.com/MK-Mees/faierball/releases/tag/v${v}`);
 console.log('  Geïnstalleerde apps werken zichzelf bij bij de volgende start.');
