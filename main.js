@@ -1,0 +1,386 @@
+const { app, BrowserWindow, ipcMain, clipboard, shell, dialog } = require('electron');
+const path = require('path');
+const fs = require('fs/promises');
+const fsSync = require('fs');
+const os = require('os');
+const pty = require('node-pty');
+const { execFile } = require('child_process');
+
+// ---------- Settings ----------
+const guessRoot = () => {
+  if (process.env.HERD_DIR) return path.resolve(process.env.HERD_DIR);
+  const herd = path.join(os.homedir(), 'Herd');
+  return fsSync.existsSync(herd) ? herd : '';
+};
+const DEFAULTS = {
+  root: guessRoot(),
+  onboarded: false, // first-run welcome screen done
+  claudeCmd: process.env.AI_EDITOR_CMD || 'claude --dangerously-skip-permissions',
+  fontSize: 13,
+  hideHeavy: false, // hide node_modules & vendor in the tree
+  splash: true, // play the fAIerball gif on startup
+  theme: { preset: 'nacht', colors: {} }, // colors: overrides/resolved colors (see renderer/themes.js)
+  issuePrompt: 'Pak GitHub issue #{number} op: "{title}". Lees eerst het issue met `gh issue view {number} --comments`, maak een nieuwe branch aan en implementeer het.',
+};
+const SETTINGS_FILE = () => path.join(app.getPath('userData'), 'settings.json');
+let settings = { ...DEFAULTS };
+
+function loadSettings() {
+  try {
+    const saved = JSON.parse(fsSync.readFileSync(SETTINGS_FILE(), 'utf8'));
+    if (saved.onboarded === undefined) saved.onboarded = true; // settings from before the welcome screen existed
+    settings = { ...DEFAULTS, ...saved };
+  } catch {
+    settings = { ...DEFAULTS }; // first run → welcome screen
+  }
+}
+
+const HEAVY = new Set(['node_modules', 'vendor']);
+
+let win;
+const sessions = new Map(); // id -> pty
+
+function inside(p) {
+  if (!settings.root || !p) return false;
+  const r = path.resolve(p).toLowerCase();
+  const root = path.resolve(settings.root).toLowerCase();
+  return r === root || r.startsWith(root + path.sep);
+}
+
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1500,
+    height: 900,
+    show: false,
+    backgroundColor: settings.theme?.colors?.bg || '#16161e',
+    autoHideMenuBar: true,
+    title: 'fAIerball',
+    icon: path.join(__dirname, 'build', 'icon.ico'),
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+  win.setMenuBarVisibility(false);
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+
+  // Global shortcuts within the window, intercepted before xterm sees them.
+  win.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown') return;
+    const k = input.key;
+    let action = null;
+    if (k === 'F1') action = 'focus-tree';
+    else if (k === 'F2') action = 'focus-term';
+    else if (input.control && k === 'Tab') action = input.shift ? 'prev-tab' : 'next-tab';
+    else if (input.control && k === 'F4') action = 'close-tab';
+    else if (k === 'F5' && !input.control) action = 'refresh-tree';
+    else if (input.control && k === ',') action = 'settings';
+    else if (k === 'F3') action = 'focus-issues';
+    else if (input.control && input.shift && k.toLowerCase() === 't') action = 'new-term';
+    else if (input.control && k === 'PageUp') action = 'prev-project';
+    else if (input.control && k === 'PageDown') action = 'next-project';
+    else if (k === 'F12') { win.webContents.toggleDevTools(); event.preventDefault(); return; }
+    if (action) {
+      event.preventDefault();
+      win.webContents.send('shortcut', action);
+    }
+  });
+
+  win.on('closed', () => {
+    for (const p of sessions.values()) { try { p.kill(); } catch {} }
+    sessions.clear();
+    win = null;
+  });
+}
+
+// ---------- File system ----------
+ipcMain.handle('fs:root', () => (settings.root ? path.resolve(settings.root) : ''));
+ipcMain.handle('app:version', () => app.getVersion());
+
+// ---------- First-run checks ----------
+// Re-read PATH from the registry so tools installed while the app is open are found (also by new terminals).
+async function refreshPath() {
+  try {
+    const p = await run('powershell.exe', ['-NoLogo', '-NoProfile', '-Command',
+      "[Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')"]);
+    if (p) process.env.PATH = p + ';' + (process.env.PATH || '');
+  } catch {}
+}
+
+ipcMain.handle('setup:check', async () => {
+  await refreshPath();
+  const out = { claude: { ok: false }, gh: { installed: false, authed: false } };
+  try {
+    const src = await run('powershell.exe', ['-NoLogo', '-NoProfile', '-Command', '(Get-Command claude -ErrorAction Stop).Source']);
+    out.claude = { ok: true, path: src };
+    try {
+      out.claude.version = (await run('powershell.exe', ['-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', 'claude --version'], { timeout: 20000 })).split('\n')[0];
+    } catch {}
+  } catch {}
+  try {
+    await run('gh', ['--version']);
+    out.gh.installed = true;
+    ghToken = null;
+    const status = await new Promise((resolve, reject) => execFile('gh', ['auth', 'status'], { windowsHide: true, timeout: 15000 },
+      (err, so, se) => (err ? reject(err) : resolve(String(so) + String(se)))));
+    out.gh.authed = true;
+    const m = status.match(/account\s+(\S+)/i);
+    if (m) out.gh.user = m[1];
+  } catch {}
+  return out;
+});
+
+ipcMain.handle('setup:ghLogin', () => {
+  // Open a real console window for the interactive `gh auth login` flow.
+  const { spawn } = require('child_process');
+  spawn('cmd.exe', ['/c', 'start', 'GitHub login', 'powershell.exe', '-NoExit', '-Command', 'gh auth login --web --git-protocol https'], {
+    detached: true, stdio: 'ignore', windowsHide: false,
+  }).unref();
+});
+
+ipcMain.handle('settings:get', () => ({ ...settings, defaults: DEFAULTS }));
+ipcMain.handle('settings:set', async (_e, patch) => {
+  const next = { ...settings };
+  if (typeof patch.root === 'string') {
+    const r = path.resolve(patch.root.trim());
+    const st = await fs.stat(r).catch(() => null);
+    if (!st || !st.isDirectory()) throw new Error('Map bestaat niet: ' + r);
+    next.root = r;
+  }
+  if (typeof patch.claudeCmd === 'string') next.claudeCmd = patch.claudeCmd.trim() || DEFAULTS.claudeCmd;
+  if (patch.fontSize !== undefined) next.fontSize = Math.max(8, Math.min(28, parseInt(patch.fontSize, 10) || DEFAULTS.fontSize));
+  if (patch.hideHeavy !== undefined) next.hideHeavy = !!patch.hideHeavy;
+  if (patch.splash !== undefined) next.splash = !!patch.splash;
+  if (patch.theme && typeof patch.theme === 'object') {
+    const colors = {};
+    for (const [k, v] of Object.entries(patch.theme.colors || {})) {
+      if (/^[a-z]{2,10}$/.test(k) && /^#[0-9a-f]{6}$/i.test(v)) colors[k] = v.toLowerCase();
+    }
+    next.theme = { preset: String(patch.theme.preset || 'nacht').slice(0, 20), colors };
+    if (win && colors.bg) win.setBackgroundColor(colors.bg);
+  }
+  if (patch.onboarded !== undefined) next.onboarded = !!patch.onboarded;
+  if (typeof patch.issuePrompt === 'string') next.issuePrompt = patch.issuePrompt.trim() || DEFAULTS.issuePrompt;
+  settings = next;
+  await fs.mkdir(path.dirname(SETTINGS_FILE()), { recursive: true });
+  await fs.writeFile(SETTINGS_FILE(), JSON.stringify(settings, null, 2));
+  return settings;
+});
+ipcMain.handle('dialog:pickDir', async (_e, start) => {
+  const r = await dialog.showOpenDialog(win, { properties: ['openDirectory'], defaultPath: start || settings.root });
+  return r.canceled ? null : r.filePaths[0];
+});
+
+ipcMain.handle('fs:list', async (_e, dir) => {
+  if (!inside(dir)) throw new Error('Buiten projectenmap');
+  const entries = await fs.readdir(dir, { withFileTypes: true });
+  return entries
+    .filter((e) => e.name !== '.git' && e.name !== 'desktop.ini' && !(settings.hideHeavy && e.isDirectory() && HEAVY.has(e.name)))
+    .map((e) => ({ name: e.name, path: path.join(dir, e.name), dir: e.isDirectory() }))
+    .sort((a, b) => (a.dir === b.dir ? a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) : a.dir ? -1 : 1));
+});
+
+ipcMain.handle('fs:read', async (_e, file) => {
+  if (!inside(file)) throw new Error('Buiten projectenmap');
+  const stat = await fs.stat(file);
+  if (stat.size > 5 * 1024 * 1024) throw new Error('Bestand is groter dan 5 MB');
+  return fs.readFile(file, 'utf8');
+});
+
+ipcMain.handle('fs:write', async (_e, file, content) => {
+  if (!inside(file)) throw new Error('Buiten projectenmap');
+  await fs.writeFile(file, content, 'utf8');
+  return true;
+});
+
+ipcMain.handle('fs:exists', async (_e, file) => {
+  if (!inside(file)) return false;
+  try { await fs.access(file); return true; } catch { return false; }
+});
+
+ipcMain.handle('shell:reveal', (_e, p) => { if (inside(p)) shell.showItemInFolder(p); });
+
+// ---------- GitHub (via gh CLI token + ETag-cached REST calls) ----------
+const run = (cmd, args, opts = {}) => new Promise((resolve, reject) => {
+  execFile(cmd, args, { windowsHide: true, timeout: 15000, ...opts }, (err, out, stderr) =>
+    err ? reject(new Error((stderr || err.message || '').trim())) : resolve(String(out).trim()));
+});
+
+let ghToken = null;
+async function token() {
+  if (!ghToken) {
+    try { ghToken = await run('gh', ['auth', 'token']); }
+    catch { throw new Error('Niet ingelogd bij GitHub. Voer `gh auth login` uit in een terminal.'); }
+  }
+  return ghToken;
+}
+
+const etagCache = new Map(); // url -> { etag, data }
+async function ghApi(apiPath) {
+  const url = 'https://api.github.com/' + apiPath;
+  const headers = {
+    Authorization: 'Bearer ' + (await token()),
+    Accept: 'application/vnd.github+json',
+    'X-GitHub-Api-Version': '2022-11-28',
+    'User-Agent': 'faierball',
+  };
+  const cached = etagCache.get(url);
+  if (cached) headers['If-None-Match'] = cached.etag; // 304s don't count against the rate limit
+  const r = await fetch(url, { headers });
+  if (r.status === 304 && cached) return { data: cached.data, changed: false };
+  if (r.status === 401) ghToken = null;
+  if (!r.ok) {
+    const body = await r.json().catch(() => ({}));
+    throw new Error(`GitHub ${r.status}: ${body.message || r.statusText}`);
+  }
+  const data = await r.json();
+  const etag = r.headers.get('etag');
+  if (etag) etagCache.set(url, { etag, data });
+  return { data, changed: true };
+}
+
+const repoCache = new Map(); // dir -> {owner, repo} | null
+ipcMain.handle('gh:repo', async (_e, dir) => {
+  if (!inside(dir)) return null;
+  if (repoCache.has(dir)) return repoCache.get(dir);
+  let info = null;
+  try {
+    const url = await run('git', ['-C', dir, 'remote', 'get-url', 'origin']);
+    const m = url.match(/github\.com[:/]([^/]+)\/([^/]+?)(?:\.git)?\/?$/i);
+    if (m) info = { owner: m[1], repo: m[2], full: `${m[1]}/${m[2]}` };
+  } catch {}
+  repoCache.set(dir, info);
+  return info;
+});
+
+const slim = (i) => ({
+  number: i.number, title: i.title, state: i.state, isPR: !!i.pull_request,
+  merged: !!i.pull_request?.merged_at, draft: !!i.draft,
+  labels: (i.labels || []).map((l) => ({ name: l.name, color: l.color })),
+  assignees: (i.assignees || []).map((a) => ({ login: a.login, avatar: a.avatar_url })),
+  user: i.user?.login, avatar: i.user?.avatar_url, comments: i.comments,
+  created: i.created_at, updated: i.updated_at, url: i.html_url,
+});
+
+ipcMain.handle('gh:list', async (_e, full, state) => {
+  if (!/^[\w.-]+\/[\w.-]+$/.test(full)) throw new Error('Ongeldige repo');
+  const st = ['open', 'closed', 'all'].includes(state) ? state : 'open';
+  const { data, changed } = await ghApi(`repos/${full}/issues?state=${st}&per_page=100&sort=updated&direction=desc`);
+  return { items: data.map(slim), changed };
+});
+
+ipcMain.handle('gh:issue', async (_e, full, number) => {
+  if (!/^[\w.-]+\/[\w.-]+$/.test(full)) throw new Error('Ongeldige repo');
+  const n = parseInt(number, 10);
+  const [issue, comments] = await Promise.all([
+    ghApi(`repos/${full}/issues/${n}`),
+    ghApi(`repos/${full}/issues/${n}/comments?per_page=100`),
+  ]);
+  return {
+    ...slim(issue.data), body: issue.data.body || '',
+    commentList: comments.data.map((c) => ({ user: c.user?.login, avatar: c.user?.avatar_url, body: c.body || '', created: c.created_at })),
+    changed: issue.changed || comments.changed,
+  };
+});
+
+let meLogin = null;
+ipcMain.handle('gh:me', async () => {
+  if (!meLogin) meLogin = (await ghApi('user')).data.login;
+  return meLogin;
+});
+
+ipcMain.handle('shell:open', (_e, url) => {
+  if (/^https:\/\//i.test(url)) shell.openExternal(url);
+});
+
+// ---------- Clipboard ----------
+ipcMain.handle('clip:read', () => clipboard.readText());
+ipcMain.handle('clip:write', (_e, text) => clipboard.writeText(text));
+
+// ---------- PTY ----------
+ipcMain.handle('pty:create', (_e, { id, cwd, cols, rows, command }) => {
+  if (!inside(cwd)) throw new Error('Buiten projectenmap');
+  const cmd = command === undefined ? settings.claudeCmd : command;
+  const args = ['-NoLogo', '-NoExit', '-ExecutionPolicy', 'Bypass']; // process-only: lets npm's claude.ps1 run on default Windows
+  if (cmd) args.push('-Command', cmd);
+  const p = pty.spawn('powershell.exe', args, {
+    name: 'xterm-256color',
+    cols: cols || 120,
+    rows: rows || 30,
+    cwd,
+    env: { ...process.env, COLORTERM: 'truecolor', TERM_PROGRAM: 'faierball' },
+    useConpty: true,
+  });
+  sessions.set(id, p);
+  p.onData((data) => win && win.webContents.send('pty:data', id, data));
+  p.onExit(({ exitCode }) => {
+    sessions.delete(id);
+    win && win.webContents.send('pty:exit', id, exitCode);
+  });
+  return true;
+});
+
+ipcMain.on('pty:write', (_e, id, data) => sessions.get(id)?.write(data));
+ipcMain.on('pty:resize', (_e, id, cols, rows) => {
+  try { sessions.get(id)?.resize(Math.max(cols, 2), Math.max(rows, 2)); } catch {}
+});
+ipcMain.on('pty:kill', (_e, id) => {
+  const p = sessions.get(id);
+  if (p) { try { p.kill(); } catch {} sessions.delete(id); }
+});
+
+app.setAppUserModelId('nl.faierball.app');
+// ---------- Splash: play the fAIerball gif once on black, then show the app ----------
+const SPLASH_MS = 3300; // gif is 3.0s + short fade
+
+function playSplash() {
+  return new Promise((resolve) => {
+    const s = new BrowserWindow({
+      width: 720, height: 405, frame: false, resizable: false, movable: true, show: false, center: true,
+      backgroundColor: '#000000', alwaysOnTop: true, title: 'fAIerball',
+      icon: path.join(__dirname, 'build', 'icon.ico'),
+      webPreferences: { contextIsolation: true, nodeIntegration: false },
+    });
+    const done = () => { if (!s.isDestroyed()) s.close(); resolve(); };
+    s.once('ready-to-show', () => { s.show(); setTimeout(done, SPLASH_MS); });
+    s.webContents.once('did-fail-load', done);
+    setTimeout(done, SPLASH_MS + 4000); // safety net
+    s.loadFile(path.join(__dirname, 'renderer', 'splash.html'));
+  });
+}
+
+app.whenReady().then(async () => {
+  loadSettings();
+  const splash = settings.splash !== false && !process.env.FAIERBALL_NO_SPLASH ? playSplash() : Promise.resolve();
+  createWindow();
+  const ready = new Promise((r) => win.once('ready-to-show', r));
+  await Promise.all([splash, ready]);
+  if (win && !win.isDestroyed()) { win.show(); win.focus(); }
+  setupAutoUpdate();
+});
+app.on('window-all-closed', () => app.quit());
+
+// ---------- Auto-update via GitHub Releases (only in the installed app) ----------
+let updateReady = null;
+function setupAutoUpdate() {
+  if (!app.isPackaged) return;
+  let autoUpdater;
+  try { ({ autoUpdater } = require('electron-updater')); } catch { return; }
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true; // also installs when the user just closes the app
+  autoUpdater.on('update-downloaded', (info) => {
+    updateReady = info.version;
+    win?.webContents.send('update:ready', info.version);
+  });
+  autoUpdater.on('error', () => {}); // offline etc. → try again later
+  const check = () => autoUpdater.checkForUpdates().catch(() => {});
+  setTimeout(check, 5000);
+  setInterval(check, 4 * 60 * 60 * 1000);
+  ipcMain.handle('update:install', () => autoUpdater.quitAndInstall());
+}
+ipcMain.handle('update:pending', () => updateReady);

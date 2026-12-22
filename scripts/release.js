@@ -1,0 +1,46 @@
+// Publish a new fAIerball version to GitHub Releases. Installed apps pick it up automatically.
+//
+//   npm run release            → 1.0.0 → 1.0.1 (patch)
+//   npm run release minor      → 1.0.0 → 1.1.0
+//   npm run release major      → 1.0.0 → 2.0.0
+//   npm run release current    → publish the version that is in package.json now (no bump)
+//
+// Needs: a clean git tree and `gh auth login` (the GitHub token is taken from the gh CLI).
+const { execSync } = require('child_process');
+const fs = require('fs');
+const path = require('path');
+
+const bump = process.argv[2] || 'patch';
+const root = path.join(__dirname, '..');
+const sh = (cmd, opts = {}) => execSync(cmd, { stdio: 'inherit', cwd: root, ...opts });
+const out = (cmd) => execSync(cmd, { encoding: 'utf8', cwd: root }).trim();
+const version = () => JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
+
+if (!['patch', 'minor', 'major', 'current'].includes(bump)) {
+  console.error(`Onbekende optie "${bump}". Gebruik patch, minor, major of current.`);
+  process.exit(1);
+}
+if (out('git status --porcelain')) {
+  console.error('✗ Je hebt nog niet-gecommitte wijzigingen. Commit die eerst (git status).');
+  process.exit(1);
+}
+
+let token;
+try { token = out('gh auth token'); } catch {
+  console.error('✗ Niet ingelogd bij GitHub. Voer eerst `gh auth login` uit.');
+  process.exit(1);
+}
+
+if (bump === 'current') {
+  const tag = 'v' + version();
+  if (!out(`git tag --list ${tag}`)) sh(`git tag ${tag}`);
+} else {
+  sh(`npm version ${bump} -m "Release v%s"`); // bumps package.json, commits and tags vX.Y.Z
+}
+
+const v = version();
+console.log(`\n🔥 fAIerball v${v} bouwen en publiceren…\n`);
+sh('git push --follow-tags');
+sh('npx electron-builder --win nsis --x64 --publish always', { env: { ...process.env, GH_TOKEN: token } });
+console.log(`\n✓ v${v} staat online: https://github.com/MK-Mees/faierball/releases/tag/v${v}`);
+console.log('  Geïnstalleerde apps werken zichzelf bij bij de volgende start.');
