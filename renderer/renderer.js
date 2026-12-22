@@ -1,4 +1,4 @@
-/* global Terminal, FitAddon, WebLinksAddon, api */
+/* global Terminal, FitAddon, WebLinksAddon, api, tr, I18N */
 const $ = (s) => document.querySelector(s);
 const treeEl = $('#tree');
 const sidebar = $('#sidebar');
@@ -57,13 +57,13 @@ function flatten() {
 
 // ---------------- Session status: 🔥 busy, ✋ waiting for you, ✓ done, ● session open ----------------
 const MARKS = {
-  waiting: ['✋', 'Claude wacht op jou'],
-  failed: ['⚠', 'Claude is gestopt door een fout'],
-  busy: ['🔥', 'Claude is bezig'],
-  done: ['✓', 'Claude is klaar'],
-  live: ['', 'Sessie actief'],
+  waiting: ['✋', 'Claude is waiting for you'],
+  failed: ['⚠', 'Claude stopped because of an error'],
+  busy: ['🔥', 'Claude is busy'],
+  done: ['✓', 'Claude is done'],
+  live: ['', 'Session active'],
 };
-const markHtml = (st) => `<span class="mark ${st}" title="${MARKS[st]?.[1] || ''}">${MARKS[st]?.[0] || ''}</span>`;
+const markHtml = (st) => `<span class="mark ${st}" title="${tr(MARKS[st]?.[1] || '')}">${MARKS[st]?.[0] || ''}</span>`;
 
 function projStatus(p) {
   const list = tabs.filter((t) => t.project === p && t.kind === 'term' && !t.dead);
@@ -137,7 +137,7 @@ function renderTree(keepPath) {
     row.innerHTML = `<span class="tw">${n.dir ? (n.expanded ? '▾' : '▸') : ''}</span><span class="name"></span>`;
     row.querySelector('.name').textContent = n.name;
     if (n.project) row.insertAdjacentHTML('beforeend', markHtml(projStatus(n.path)));
-    if (n.project) row.insertAdjacentHTML('beforeend', '<span class="play" title="Claude starten">▶</span>');
+    if (n.project) row.insertAdjacentHTML('beforeend', `<span class="play" title="${tr('Start Claude')}">▶</span>`);
     frag.appendChild(row);
   });
   treeEl.replaceChildren(frag);
@@ -231,7 +231,7 @@ treeEl.addEventListener('dblclick', (e) => {
 async function openEnv(node) {
   const file = projectOf(node.path) + sep + '.env';
   if (await api.exists(file)) openFile(file);
-  else flash('Geen .env in ' + rel(projectOf(node.path)));
+  else flash(tr('No .env in {name}', { name: rel(projectOf(node.path)) }));
 }
 
 // ---------------- Tabs: projects (top row) → tabs per project (second row) ----------------
@@ -254,7 +254,7 @@ function addTab(t) {
   const kind = t.kind === 'file' ? 'file' : isClaude(t) ? 'claude' : 'shell';
   t.tabEl = document.createElement('div');
   t.tabEl.className = 'tab ' + kind;
-  t.tabEl.innerHTML = `<span class="ico">${TAB_ICON[kind]}</span><span class="label"></span><span class="mark "></span><span class="mod"></span><span class="x" title="Sluiten (Ctrl+F4)">✕</span>`;
+  t.tabEl.innerHTML = `<span class="ico">${TAB_ICON[kind]}</span><span class="label"></span><span class="mark "></span><span class="mod"></span><span class="x" title="${tr('Close (Ctrl+F4)')}">✕</span>`;
   t.tabEl.querySelector('.label').textContent = t.title;
   t.tabEl.title = t.path;
   t.tabEl.addEventListener('mousedown', (e) => {
@@ -279,7 +279,7 @@ function renderBars() {
     el.className = 'ptab' + (p === cur ? ' active' : '');
     el.title = p;
     el.dataset.p = p;
-    el.innerHTML = `${markHtml(projStatus(p))}<span class="label"></span>${n > 1 ? `<span class="n">${n}</span>` : ''}<span class="x" title="Project sluiten">✕</span>`;
+    el.innerHTML = `${markHtml(projStatus(p))}<span class="label"></span>${n > 1 ? `<span class="n">${n}</span>` : ''}<span class="x" title="${tr('Close project')}">✕</span>`;
     el.querySelector('.label').textContent = projName(p);
     el.addEventListener('mousedown', (e) => { if (e.button === 1) { e.preventDefault(); closeProject(p); } });
     el.addEventListener('click', (e) => {
@@ -327,7 +327,7 @@ function layoutViews() {
   viewSplitter.hidden = !s;
   if (s) viewsEl.style.setProperty('--split', s.ratio * 100 + '%');
   splitBtn.classList.toggle('on', !!s);
-  splitBtn.title = (s ? 'Splitsing opheffen' : 'Twee tabs naast elkaar') + ' (Ctrl+\\)';
+  splitBtn.title = s ? tr('Undo split (Ctrl+\\)') : tr('Two tabs side by side (Ctrl+\\)');
   fitShown();
 }
 
@@ -418,7 +418,7 @@ function openProject(p) {
 }
 
 function closeTab(t, { skipConfirm = false } = {}) {
-  if (!skipConfirm && t.kind === 'file' && t.modified && !confirm(`${t.title} heeft niet-opgeslagen wijzigingen. Toch sluiten?`)) return false;
+  if (!skipConfirm && t.kind === 'file' && t.modified && !confirm(tr('{name} has unsaved changes. Close anyway?', { name: t.title }))) return false;
   if (t.kind === 'term') { api.ptyKill(t.id); t.term.dispose(); }
   const siblings = tabsOf(t.project);
   const si = siblings.indexOf(t);
@@ -450,15 +450,17 @@ function closeTab(t, { skipConfirm = false } = {}) {
   return true;
 }
 
+const stopText = (n) => (n === 1 ? tr('{n} active session will be stopped.', { n }) : tr('{n} active sessions will be stopped.', { n }));
+
 function closeProject(p) {
   const list = tabsOf(p);
   const live = list.filter((t) => t.kind === 'term' && !t.dead).length;
   const dirty = list.filter((t) => t.modified).length;
   if (live || dirty) {
     const parts = [];
-    if (live) parts.push(`${live} actieve ${live === 1 ? 'sessie' : 'sessies'} worden gestopt`);
-    if (dirty) parts.push(`${dirty} ${dirty === 1 ? 'bestand is' : 'bestanden zijn'} niet opgeslagen`);
-    if (!confirm(`${projName(p)} sluiten?\n\n${parts.join('\n')}`)) return;
+    if (live) parts.push(stopText(live));
+    if (dirty) parts.push(dirty === 1 ? tr('{n} file has not been saved.', { n: dirty }) : tr('{n} files have not been saved.', { n: dirty }));
+    if (!confirm(`${tr('Close {name}?', { name: projName(p) })}\n\n${parts.join('\n')}`)) return;
   }
   list.forEach((t) => closeTab(t, { skipConfirm: true }));
 }
@@ -565,7 +567,7 @@ async function startPty(t, resume) {
     t.dead = false;
     t.tabEl.classList.remove('dead');
   } catch (e) {
-    t.term.write(`\x1b[31mKon terminal niet starten: ${e.message}\x1b[0m\r\n`);
+    t.term.write(`\x1b[31m${tr('Could not start terminal: {error}', { error: e.message })}\x1b[0m\r\n`);
     t.dead = true;
   }
 }
@@ -589,7 +591,7 @@ api.onPtyExit((id) => {
   t.tabEl.classList.add('dead');
   renderBars();
   updateMarks();
-  t.term.write('\r\n\x1b[90m[proces beëindigd — Enter = opnieuw starten · Ctrl+F4 = tab sluiten]\x1b[0m\r\n');
+  t.term.write(`\r\n\x1b[90m[${tr('process ended — Enter = restart · Ctrl+F4 = close tab')}]\x1b[0m\r\n`);
   renderTree();
 });
 
@@ -604,7 +606,7 @@ async function updateHerdBar() {
   herdEl.hidden = !info;
   if (!info) return;
   $('#herd-open').textContent = '↗ ' + info.host;
-  $('#herd-open').title = `${info.url} openen in je browser`;
+  $('#herd-open').title = tr('Open {url} in your browser', { url: info.url });
   $('#herd-dev').hidden = !info.dev;
 }
 
@@ -675,7 +677,7 @@ async function openFile(file, focus = true) {
   let content;
   try { content = await api.read(file); } catch (e) { flash(e.message); return; }
   const view = document.createElement('div');
-  view.innerHTML = `<div class="editor-bar"><span class="muted"></span><span class="status muted">Ctrl+S opslaan · Esc terug naar mappen</span></div>`;
+  view.innerHTML = `<div class="editor-bar"><span class="muted"></span><span class="status muted">${tr('Ctrl+S to save · Esc back to folders')}</span></div>`;
   view.querySelector('.editor-bar .muted').textContent = rel(file);
   const ta = document.createElement('textarea');
   ta.className = 'editor';
@@ -693,8 +695,8 @@ async function openFile(file, focus = true) {
       try {
         await api.write(file, ta.value);
         setMod(false);
-        status.textContent = 'Opgeslagen ✓ ' + new Date().toLocaleTimeString();
-      } catch (err) { status.textContent = 'Fout: ' + err.message; }
+        status.textContent = tr('Saved ✓') + ' ' + new Date().toLocaleTimeString(I18N.locale());
+      } catch (err) { status.textContent = tr('Error: {error}', { error: err.message }); }
     } else if (e.key === 'Tab') {
       e.preventDefault();
       ta.setRangeText('\t', ta.selectionStart, ta.selectionEnd, 'end');
@@ -812,7 +814,7 @@ window.addEventListener('beforeunload', (e) => {
   if (allowClose || !tabs.some((t) => t.modified)) return;
   e.returnValue = false;
   setTimeout(() => {
-    if (confirm('Er zijn niet-opgeslagen bestanden. Toch afsluiten?')) { allowClose = true; window.close(); }
+    if (confirm(tr('There are unsaved files. Quit anyway?'))) { allowClose = true; window.close(); }
   });
 });
 
@@ -826,6 +828,7 @@ let focusBeforeSettings = 'tree';
 const settingsOpen = () => !settingsEl.hidden;
 
 function fillForm(s) {
+  form.language.value = s.language;
   form.root.value = s.root;
   form.claudeCmd.value = s.claudeCmd;
   form.fontSize.value = s.fontSize;
@@ -846,16 +849,19 @@ let formTheme = { preset: 'nacht', colors: {} };
 const presetsEl = $('#presets');
 const colorsEl = $('#colors');
 
-presetsEl.innerHTML = Object.entries(PRESETS).map(([name, p]) => `
-  <button type="button" class="preset" data-preset="${name}" title="${p.label}">
+function buildThemeForm() {
+  presetsEl.innerHTML = Object.entries(PRESETS).map(([name, p]) => `
+  <button type="button" class="preset" data-preset="${name}" title="${tr(p.label)}">
     <span class="sw" style="background:${p.c.panel}">
       <i style="background:${p.c.accent}"></i><i style="background:${p.c.blue}"></i><i style="background:${p.c.purple}"></i><i style="background:${p.c.fg}"></i>
     </span>
-    <span class="pl">${p.label}</span>
-  </button>`).join('') + '<span class="preset custom" data-preset="eigen"><span class="sw">🎨</span><span class="pl">Eigen</span></span>';
+    <span class="pl">${tr(p.label)}</span>
+  </button>`).join('') + `<span class="preset custom" data-preset="eigen"><span class="sw">🎨</span><span class="pl">${tr('Custom')}</span></span>`;
 
-colorsEl.innerHTML = THEME_KEYS.map(([k, label]) => `
-  <label class="color"><input type="color" data-key="${k}" /><span>${label}<small data-hex="${k}"></small></span></label>`).join('');
+  colorsEl.innerHTML = THEME_KEYS.map(([k, label]) => `
+  <label class="color"><input type="color" data-key="${k}" /><span>${tr(label)}<small data-hex="${k}"></small></span></label>`).join('');
+}
+buildThemeForm();
 
 function renderThemeForm() {
   const active = formTheme.custom ? 'eigen' : formTheme.preset;
@@ -900,8 +906,26 @@ function closeSettings(restoreFocus = true, revertTheme = true) {
   if (restoreFocus) setFocus(focusBeforeSettings);
 }
 
+/** Switch language without restarting: the static HTML goes by itself, the rest is drawn again. */
+function applyLanguage(lang) {
+  if (lang === I18N.lang()) return;
+  I18N.setLang(lang);
+  buildThemeForm();
+  tabs.forEach((t) => {
+    t.tabEl.querySelector('.x').title = tr('Close (Ctrl+F4)');
+    t.tabEl.querySelector('.mark').outerHTML = markHtml(t.dead ? '' : t.status || '');
+    if (t.kind === 'file') t.view.querySelector('.status').textContent = tr('Ctrl+S to save · Esc back to folders');
+  });
+  renderBars();
+  renderTree();
+  layoutViews();
+  updateHerdBar();
+  document.dispatchEvent(new Event('langchange'));
+}
+
 async function applySettings(s, prev) {
   SETTINGS = s;
+  applyLanguage(s.language);
   applyTheme(s.theme);
   tabs.forEach((t) => {
     if (t.term && t.term.options.fontSize !== s.fontSize) {
@@ -935,6 +959,7 @@ form.addEventListener('submit', async (e) => {
   const prev = SETTINGS;
   try {
     const s = await api.setSettings({
+      language: form.language.value,
       root: form.root.value,
       claudeCmd: form.claudeCmd.value,
       fontSize: form.fontSize.value,
@@ -947,7 +972,7 @@ form.addEventListener('submit', async (e) => {
     });
     closeSettings(true, false);
     await applySettings({ ...s, defaults: prev.defaults }, prev);
-    flash('Instellingen opgeslagen ✓');
+    flash(tr('Settings saved ✓'));
   } catch (err) {
     settingsErr.textContent = err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
   }
@@ -969,6 +994,7 @@ async function startWorkspace() {
   // wait until every script (issues.js, welcome.js) has run
   if (document.readyState === 'loading') await new Promise((r) => document.addEventListener('DOMContentLoaded', r, { once: true }));
   SETTINGS = await api.getSettings();
+  applyLanguage(SETTINGS.language);
   applyTheme(SETTINGS.theme);
   api.version().then((v) => { $('#app-version').textContent = 'fAIerball v' + v; $('#empty-version').textContent = 'v' + v; });
   ROOT = await api.root();
@@ -979,14 +1005,17 @@ async function startWorkspace() {
 // ---------------- Auto-update toast ----------------
 (() => {
   const toast = $('#update-toast');
-  const show = (v) => { $('#update-version').textContent = `fAIerball v${v} is gedownload.`; toast.hidden = false; };
+  let ready = null;
+  const label = () => { if (ready) $('#update-version').textContent = tr('fAIerball v{v} has been downloaded.', { v: ready }); };
+  const show = (v) => { ready = v; label(); toast.hidden = false; };
+  document.addEventListener('langchange', label);
   api.onUpdateReady(show);
   api.updatePending().then((v) => v && show(v));
-  $('#update-later').addEventListener('click', () => { toast.hidden = true; flash('De update wordt geïnstalleerd als je fAIerball afsluit'); });
+  $('#update-later').addEventListener('click', () => { toast.hidden = true; flash(tr('The update will be installed when you close fAIerball')); });
   $('#update-now').addEventListener('click', () => {
     const live = tabs.filter((t) => t.kind === 'term' && !t.dead).length;
     const dirty = tabs.some((t) => t.modified);
-    if ((live || dirty) && !confirm(`Herstarten om bij te werken?${live ? `\n\n${live} actieve ${live === 1 ? 'sessie wordt' : 'sessies worden'} gestopt.` : ''}${dirty ? '\nEr zijn niet-opgeslagen bestanden.' : ''}`)) return;
+    if ((live || dirty) && !confirm(`${tr('Restart to update?')}${live ? '\n\n' + stopText(live) : ''}${dirty ? '\n' + tr('There are unsaved files.') : ''}`)) return;
     allowClose = true;
     api.installUpdate();
   });

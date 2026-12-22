@@ -1,4 +1,4 @@
-/* global api, $, ROOT, focusSide, refreshTree, visible, select, openTerminal, setFocus, flash */
+/* global api, $, tr, ROOT, focusSide, refreshTree, visible, select, openTerminal, setFocus, flash */
 // New project dialog: an empty folder (optionally with git) or a fresh Laravel app.
 (() => {
   const el = $('#newproj');
@@ -47,7 +47,7 @@
         const i = visible.findIndex((n) => n.path === dir);
         if (i >= 0) select(i);
         await openTerminal(dir);
-        flash(warning || `${name} is aangemaakt 🔥`);
+        flash(warning || tr('{name} has been created 🔥', { name }));
       }
     } catch (ex) {
       err.textContent = ex.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '');

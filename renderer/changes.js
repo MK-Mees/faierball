@@ -1,4 +1,4 @@
-/* global api, $, openFile, setFocus */
+/* global api, $, tr, openFile, setFocus */
 // Changes panel: what is different from the last commit in the project in context.
 (() => {
   const POLL_MS = 4000;
@@ -6,7 +6,7 @@
   const listEl = $('#chg-list');
   const diffEl = $('#chg-diff');
   const cntEl = $('#cnt-changes');
-  const KIND = { M: 'Gewijzigd', A: 'Toegevoegd', N: 'Nieuw', D: 'Verwijderd', R: 'Hernoemd', U: 'Conflict' };
+  const KIND = { M: 'Modified', A: 'Added', N: 'New', D: 'Deleted', R: 'Renamed', U: 'Conflict' };
   const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const clean = (e) => e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 
@@ -43,18 +43,18 @@
     shown = key;
     const files = data?.files || [];
     cntEl.textContent = files.length || '';
-    headEl.innerHTML = data?.repo ? `Branch <b>${esc(data.branch)}</b>${data.sync ? ` · ${esc(data.sync.replace('ahead', 'nog te pushen:').replace('behind', 'nog te pullen:'))}` : ''}` : '';
+    headEl.innerHTML = data?.repo ? `Branch <b>${esc(data.branch)}</b>${data.sync ? ` · ${esc(data.sync.replace('ahead', tr('to push:')).replace('behind', tr('to pull:')))}` : ''}` : '';
     let msg = null;
-    if (!project) msg = 'Selecteer een project om de wijzigingen te zien.';
-    else if (!data) msg = 'Laden…';
+    if (!project) msg = tr('Select a project to see its changes.');
+    else if (!data) msg = tr('Loading…');
     else if (data.error) msg = `<span class="err">${esc(data.error)}</span>`;
-    else if (!data.repo) msg = 'Dit project gebruikt nog geen git.';
-    else if (!files.length) msg = 'Geen wijzigingen sinds de laatste commit. ✨';
+    else if (!data.repo) msg = tr('This project does not use git yet.');
+    else if (!files.length) msg = tr('No changes since the last commit. ✨');
     if (msg) { listEl.innerHTML = `<div class="iss-empty muted">${msg}</div>`; return; }
     sel = Math.max(0, Math.min(sel, files.length - 1));
     listEl.innerHTML = files.map((f, i) => {
       const cut = f.path.lastIndexOf('/');
-      return `<div class="chg ${i === sel ? 'sel' : ''}" data-i="${i}" title="${KIND[f.kind]}: ${esc(f.path)}">
+      return `<div class="chg ${i === sel ? 'sel' : ''}" data-i="${i}" title="${tr(KIND[f.kind])}: ${esc(f.path)}">
         <span class="k ${f.kind}">${f.kind}</span><span class="p">${esc(f.path.slice(cut + 1))}<small>${esc(f.path.slice(0, Math.max(cut, 0)))}</small></span></div>`;
     }).join('');
   }
@@ -71,7 +71,7 @@
     if (!f) return;
     open = f;
     openText = null;
-    diffEl.innerHTML = '<div class="iss-empty muted">Laden…</div>';
+    diffEl.innerHTML = `<div class="iss-empty muted">${tr('Loading…')}</div>`;
     listEl.hidden = true;
     diffEl.hidden = false;
     diffEl.focus();
@@ -106,12 +106,12 @@
     }).join('');
     diffEl.innerHTML = `
       <div class="d-bar">
-        <button data-act="back" title="Terug (Esc)">← Terug</button><span class="spacer"></span>
-        ${f.kind === 'D' ? '' : '<button data-act="open" title="(E)">Bestand openen</button>'}
+        <button data-act="back" title="${tr('Back (Esc)')}">${tr('← Back')}</button><span class="spacer"></span>
+        ${f.kind === 'D' ? '' : `<button data-act="open" title="(E)">${tr('Open file')}</button>`}
       </div>
       <div class="chg-name">${esc(f.old ? `${f.old} → ${f.path}` : f.path)}</div>
-      ${rows ? `<div class="diff">${rows}</div>` : `<div class="iss-empty muted">${esc(d.note || 'Geen verschil meer met de laatste commit.')}</div>`}
-      ${d.cut ? '<div class="iss-empty muted">De rest is te lang om te tonen.</div>' : ''}`;
+      ${rows ? `<div class="diff">${rows}</div>` : `<div class="iss-empty muted">${esc(d.note || tr('No longer different from the last commit.'))}</div>`}
+      ${d.cut ? `<div class="iss-empty muted">${tr('The rest is too long to show.')}</div>` : ''}`;
     diffEl.scrollTop = silent ? top : 0;
   }
 
@@ -149,6 +149,7 @@
 
   $('#iss-refresh').addEventListener('click', refresh);
   document.addEventListener('claudedone', refresh);
+  document.addEventListener('langchange', () => { shown = ''; render(); openText = null; if (open) loadDiff(true); });
   window.addEventListener('focus', refresh);
   setInterval(() => { if (!document.hidden && window.issuesPanel?.kind() === 'changes') refresh(); }, POLL_MS);
 

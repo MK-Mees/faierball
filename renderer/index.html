@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="nl">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' https://avatars.githubusercontent.com" />
@@ -17,8 +17,8 @@
       </div>
       <div id="tree" tabindex="0"></div>
       <div class="side-foot">
-        <button id="newproj-btn" title="Nieuw project (Ctrl+Shift+N)">＋ Nieuw project</button>
-        <button id="settings-btn" title="Instellingen (Ctrl+,)">⚙ Instellingen</button>
+        <button id="newproj-btn" title="New project (Ctrl+Shift+N)">＋ New project</button>
+        <button id="settings-btn" title="Settings (Ctrl+,)">⚙ Settings</button>
       </div>
     </aside>
     <div id="splitter"></div>
@@ -26,13 +26,13 @@
       <div id="projbar">
         <span class="key">F2</span>
         <div id="projtabs"></div>
-        <button id="iss-toggle" title="Paneel tonen/verbergen (F3)">◧ Issues &amp; wijzigingen</button>
+        <button id="iss-toggle" title="Show/hide panel (F3)">◧ Issues &amp; changes</button>
       </div>
       <div id="tabs" hidden>
         <div id="subtabs"></div>
-        <button id="new-claude" class="addtab" title="Claude starten in dit project" hidden>＋ Claude</button>
-        <button id="new-term" class="addtab" title="Nieuwe terminal in deze projectmap (Ctrl+Shift+T)">＋ Terminal</button>
-        <button id="split-btn" class="addtab">◫ Splitsen</button>
+        <button id="new-claude" class="addtab" title="Start Claude in this project" hidden>＋ Claude</button>
+        <button id="new-term" class="addtab" title="New terminal in this project folder (Ctrl+Shift+T)">＋ Terminal</button>
+        <button id="split-btn" class="addtab">◫ Split</button>
         <div id="herdbar" hidden>
           <button id="herd-open"></button>
           <button id="herd-migrate" title="php artisan migrate">migrate</button>
@@ -44,8 +44,8 @@
         <div id="empty" class="muted">
           <img class="hero" src="../build/icon.png" alt="fAIerball" />
           <div class="brand big">f<b>AI</b>erball</div>
-          <div>Kies links een project en druk op <b>Enter</b> om Claude te starten.</div>
-          <div class="small"><span id="empty-version"></span> · Gefrituurd in Groningen</div>
+          <div>Choose a project on the left and press <b>Enter</b> to start Claude.</div>
+          <div class="small"><span id="empty-version"></span> · <span>Deep-fried in Groningen</span></div>
         </div>
       </div>
     </main>
@@ -54,22 +54,22 @@
       <div class="panel-head">
         <span class="key">F3</span>
         <span id="iss-repo" class="iss-repo">Issues</span>
-        <span id="iss-live" class="live" title="Live: ververst elke 20 seconden"></span>
-        <button id="iss-refresh" class="icon-btn" title="Nu verversen (R)">⟳</button>
+        <span id="iss-live" class="live" title="Live: refreshes every 20 seconds"></span>
+        <button id="iss-refresh" class="icon-btn" title="Refresh now (R)">⟳</button>
       </div>
       <div class="iss-kinds">
         <button data-kind="issues" class="on">Issues <span class="cnt" id="cnt-issues"></span></button>
         <button data-kind="pulls">Pull requests <span class="cnt" id="cnt-pulls"></span></button>
-        <button data-kind="changes">Wijzigingen <span class="cnt" id="cnt-changes"></span></button>
+        <button data-kind="changes">Changes <span class="cnt" id="cnt-changes"></span></button>
       </div>
       <div class="iss-filters">
-        <input id="iss-search" placeholder="Zoeken…  ( / )" spellcheck="false" />
+        <input id="iss-search" placeholder="Search…  ( / )" spellcheck="false" />
         <select id="iss-state">
           <option value="open">Open</option>
-          <option value="closed">Gesloten</option>
-          <option value="all">Alles</option>
+          <option value="closed">Closed</option>
+          <option value="all">All</option>
         </select>
-        <label class="mine" title="Alleen aan mij toegewezen"><input type="checkbox" id="iss-mine" /> Mijn</label>
+        <label class="mine" title="Only assigned to me"><input type="checkbox" id="iss-mine" /> Mine</label>
       </div>
       <div id="iss-list" tabindex="0"></div>
       <div id="iss-detail" tabindex="0" hidden></div>
@@ -85,70 +85,76 @@
   <div id="settings" class="modal-bg" hidden>
     <form id="settings-form" class="modal" autocomplete="off">
       <div class="modal-head">
-        <img class="logo" src="../build/icon-64.png" alt="" /> Instellingen
-        <button type="button" class="close" data-close title="Sluiten (Esc)">✕</button>
+        <img class="logo" src="../build/icon-64.png" alt="" /> Settings
+        <button type="button" class="close" data-close title="Close (Esc)">✕</button>
       </div>
       <div class="modal-body">
-        <label>Projectenmap
+        <label>Language
+          <select name="language">
+            <option value="en">English</option>
+            <option value="nl">Nederlands</option>
+          </select>
+        </label>
+        <label>Projects folder
           <div class="row-input">
             <input name="root" spellcheck="false" />
-            <button type="button" id="pick-root">Bladeren…</button>
+            <button type="button" id="pick-root">Browse…</button>
           </div>
         </label>
-        <label>Commando bij openen van een project
+        <label>Command when opening a project
           <input name="claudeCmd" spellcheck="false" />
-          <small>Wordt uitgevoerd in PowerShell, in de projectmap.</small>
+          <small>Runs in PowerShell, in the project folder.</small>
         </label>
         <div class="two">
-          <label>Lettergrootte terminal
+          <label>Terminal font size
             <input name="fontSize" type="number" min="8" max="28" />
           </label>
           <label class="check">
-            <input name="hideHeavy" type="checkbox" /> Verberg <code>node_modules</code> en <code>vendor</code>
+            <input name="hideHeavy" type="checkbox" /> Hide <code>node_modules</code> and <code>vendor</code>
           </label>
         </div>
         <div class="checks">
-          <label class="check"><input name="notify" type="checkbox" /> Windows-melding als Claude klaar is of op je wacht</label>
-          <label class="check"><input name="restore" type="checkbox" /> Verdergaan waar je was bij het opstarten</label>
+          <label class="check"><input name="notify" type="checkbox" /> Windows notification when Claude is done or waiting for you</label>
+          <label class="check"><input name="restore" type="checkbox" /> Continue where you left off on startup</label>
           <label class="check">
-            <input name="splash" type="checkbox" /> Opstartanimatie tonen 🔥
+            <input name="splash" type="checkbox" /> Show startup animation 🔥
           </label>
         </div>
-        <h4>Kleuren</h4>
+        <h4>Colors</h4>
         <div class="theme-row">
           <div class="presets" id="presets"></div>
         </div>
         <div class="colors" id="colors"></div>
 
-        <label>Prompt bij "Oppakken met Claude"
+        <label>Prompt for "Pick up with Claude"
           <textarea name="issuePrompt" rows="3" spellcheck="false"></textarea>
           <small>Placeholders: <code>{number}</code> <code>{title}</code> <code>{url}</code> <code>{repo}</code></small>
         </label>
         <div class="error" id="settings-error"></div>
 
-        <h4>Sneltoetsen</h4>
+        <h4>Keyboard shortcuts</h4>
         <div class="keys">
-          <span><kbd>F1</kbd> mappen</span><span><kbd>F2</kbd> terminal</span>
-          <span><kbd>Enter</kbd> project → Claude</span><span><kbd>Ctrl+Enter</kbd> Claude in deze map</span>
-          <span><kbd>T</kbd> lege terminal</span><span><kbd>E</kbd> .env openen</span>
-          <span><kbd>→ / ←</kbd> map open/dicht</span><span><kbd>F5</kbd> boom verversen</span>
-          <span><kbd>Ctrl+Tab</kbd> wisselen van project</span><span><kbd>Ctrl+F4</kbd> tab sluiten</span>
-          <span><kbd>Ctrl+PgUp/PgDn</kbd> vorige/volgende tab</span><span><kbd>Ctrl+Shift+T</kbd> nieuwe terminal</span>
-          <span><kbd>Ctrl+S</kbd> bestand opslaan</span><span><kbd>Shift+Enter</kbd> nieuwe regel</span>
-          <span><kbd>Ctrl+,</kbd> instellingen</span><span><kbd>Rechtermuis</kbd> kopiëren/plakken</span>
-          <span><kbd>F3</kbd> issues</span><span><kbd>Enter</kbd> issue openen</span>
-          <span><kbd>O</kbd> issue oppakken met Claude</span><span><kbd>G</kbd> openen op GitHub</span>
-          <span><kbd>Ctrl+P</kbd> project zoeken</span><span><kbd>Ctrl+Shift+N</kbd> nieuw project</span>
-          <span><kbd>Ctrl+\</kbd> tabs naast elkaar</span><span><kbd>F2</kbd> nogmaals: andere helft</span>
-          <span><kbd>/</kbd> issues zoeken</span><span><kbd>Esc</kbd> terug naar lijst</span>
+          <span><kbd>F1</kbd> folders</span><span><kbd>F2</kbd> terminal</span>
+          <span><kbd>Enter</kbd> project → Claude</span><span><kbd>Ctrl+Enter</kbd> Claude in this folder</span>
+          <span><kbd>T</kbd> empty terminal</span><span><kbd>E</kbd> open .env</span>
+          <span><kbd>→ / ←</kbd> expand/collapse folder</span><span><kbd>F5</kbd> refresh tree</span>
+          <span><kbd>Ctrl+Tab</kbd> switch project</span><span><kbd>Ctrl+F4</kbd> close tab</span>
+          <span><kbd>Ctrl+PgUp/PgDn</kbd> previous/next tab</span><span><kbd>Ctrl+Shift+T</kbd> new terminal</span>
+          <span><kbd>Ctrl+S</kbd> save file</span><span><kbd>Shift+Enter</kbd> new line</span>
+          <span><kbd>Ctrl+,</kbd> settings</span><span><kbd>Right-click</kbd> copy/paste</span>
+          <span><kbd>F3</kbd> issues</span><span><kbd>Enter</kbd> open issue</span>
+          <span><kbd>O</kbd> pick up issue with Claude</span><span><kbd>G</kbd> open on GitHub</span>
+          <span><kbd>Ctrl+P</kbd> find project</span><span><kbd>Ctrl+Shift+N</kbd> new project</span>
+          <span><kbd>Ctrl+\</kbd> tabs side by side</span><span><kbd>F2</kbd> again: other half</span>
+          <span><kbd>/</kbd> search issues</span><span><kbd>Esc</kbd> back to list</span>
         </div>
       </div>
       <div class="modal-foot">
-        <button type="button" id="settings-reset" class="ghost">Standaard</button>
+        <button type="button" id="settings-reset" class="ghost">Defaults</button>
         <span class="spacer"></span>
         <span class="version muted" id="app-version"></span>
-        <button type="button" data-close class="ghost">Annuleren</button>
-        <button type="submit" class="primary">Opslaan</button>
+        <button type="button" data-close class="ghost">Cancel</button>
+        <button type="submit" class="primary">Save</button>
       </div>
     </form>
   </div>
@@ -156,7 +162,7 @@
   <!-- Switch project: Ctrl+Tab / Ctrl+P -->
   <div id="switcher" class="modal-bg" hidden>
     <div class="modal sw-box">
-      <input id="sw-input" placeholder="Zoek een project…" spellcheck="false" />
+      <input id="sw-input" placeholder="Search for a project…" spellcheck="false" />
       <div id="sw-list"></div>
     </div>
   </div>
@@ -164,25 +170,25 @@
   <!-- New project -->
   <div id="newproj" class="modal-bg" hidden>
     <form id="newproj-form" class="modal np-box" autocomplete="off">
-      <div class="modal-head">🔥 Nieuw project
-        <button type="button" class="close" data-np-close title="Sluiten (Esc)">✕</button>
+      <div class="modal-head">🔥 New project
+        <button type="button" class="close" data-np-close title="Close (Esc)">✕</button>
       </div>
       <div class="modal-body">
-        <label>Naam
-          <input name="name" spellcheck="false" placeholder="mijn-project" />
+        <label>Name
+          <input name="name" spellcheck="false" placeholder="my-project" />
         </label>
         <div class="np-types">
-          <label class="check"><input type="radio" name="type" value="empty" checked /> Leeg project</label>
+          <label class="check"><input type="radio" name="type" value="empty" checked /> Empty project</label>
           <label class="check" id="np-laravel"><input type="radio" name="type" value="laravel" /> Laravel</label>
         </div>
-        <label class="check" id="np-git"><input type="checkbox" name="git" checked /> Git-repository aanmaken</label>
-        <small id="np-hint" hidden>De Laravel-installer opent in een terminal en stelt je daar een paar vragen.</small>
+        <label class="check" id="np-git"><input type="checkbox" name="git" checked /> Create Git repository</label>
+        <small id="np-hint" hidden>The Laravel installer opens in a terminal and asks you a few questions there.</small>
         <div class="error" id="np-error"></div>
       </div>
       <div class="modal-foot">
         <span class="spacer"></span>
-        <button type="button" data-np-close class="ghost">Annuleren</button>
-        <button type="submit" class="primary">Aanmaken</button>
+        <button type="button" data-np-close class="ghost">Cancel</button>
+        <button type="submit" class="primary">Create</button>
       </div>
     </form>
   </div>
@@ -190,9 +196,9 @@
   <!-- Update available -->
   <div id="update-toast" class="toast" hidden>
     <img src="../build/icon-64.png" alt="" />
-    <div><b>Nieuwe versie klaar</b><span class="muted" id="update-version"></span></div>
+    <div><b>New version ready</b><span class="muted" id="update-version"></span></div>
     <button type="button" class="ghost" id="update-later">Later</button>
-    <button type="button" class="primary" id="update-now">Herstarten</button>
+    <button type="button" class="primary" id="update-now">Restart</button>
   </div>
 
   <!-- First-run welcome -->
@@ -201,19 +207,19 @@
       <div class="w-hero">
         <img src="../build/icon.png" alt="" />
         <div>
-          <h2>Welkom bij <span class="brand">f<b>AI</b>erball</span> 🔥</h2>
-          <p class="muted">Je projecten links, Claude rechts. Nog even een paar dingen instellen.</p>
+          <h2>Welcome to <span class="brand">f<b>AI</b>erball</span> 🔥</h2>
+          <p class="muted">Your projects on the left, Claude on the right. Just a few things to set up.</p>
         </div>
       </div>
       <div class="modal-body">
         <section class="step">
           <div class="step-n">1</div>
           <div class="step-body">
-            <h3>Waar staan je projecten?</h3>
-            <p class="muted">Kies de map met al je projectmappen erin, bijvoorbeeld <code>C:\Projects</code> of je Herd-map.</p>
+            <h3>Where are your projects?</h3>
+            <p class="muted">Choose the folder that contains all your project folders, for example <code>C:\Projects</code> or your Herd folder.</p>
             <div class="row-input">
-              <input name="root" spellcheck="false" placeholder="Kies een map…" />
-              <button type="button" id="w-pick">Bladeren…</button>
+              <input name="root" spellcheck="false" placeholder="Choose a folder…" />
+              <button type="button" id="w-pick">Browse…</button>
             </div>
             <div class="w-status" id="w-root-status"></div>
           </div>
@@ -223,12 +229,12 @@
           <div class="step-n">2</div>
           <div class="step-body">
             <h3>Claude Code</h3>
-            <div class="w-status" id="w-claude-status">Controleren…</div>
+            <div class="w-status" id="w-claude-status">Checking…</div>
             <div class="w-help" id="w-claude-help" hidden>
-              <p class="muted">Installeer Claude Code door dit in PowerShell te plakken:</p>
-              <div class="cmd"><code>irm https://claude.ai/install.ps1 | iex</code><button type="button" data-copy="irm https://claude.ai/install.ps1 | iex">Kopieer</button></div>
-              <p class="muted"><a data-href="https://code.claude.com/docs/en/setup">Installatie-instructies</a> · daarna:
-                <button type="button" class="linkbtn" data-recheck>opnieuw controleren</button></p>
+              <p class="muted">Install Claude Code by pasting this into PowerShell:</p>
+              <div class="cmd"><code>irm https://claude.ai/install.ps1 | iex</code><button type="button" data-copy="irm https://claude.ai/install.ps1 | iex">Copy</button></div>
+              <p class="muted"><a data-href="https://code.claude.com/docs/en/setup">Installation instructions</a> · then:
+                <button type="button" class="linkbtn" data-recheck>check again</button></p>
             </div>
           </div>
         </section>
@@ -236,17 +242,17 @@
         <section class="step">
           <div class="step-n">3</div>
           <div class="step-body">
-            <h3>GitHub <span class="muted opt">optioneel, voor het issues-paneel</span></h3>
-            <div class="w-status" id="w-gh-status">Controleren…</div>
+            <h3>GitHub <span class="muted opt">optional, for the issues panel</span></h3>
+            <div class="w-status" id="w-gh-status">Checking…</div>
             <div class="w-help" id="w-gh-install" hidden>
-              <p class="muted">Installeer de GitHub CLI:</p>
-              <div class="cmd"><code>winget install --id GitHub.cli</code><button type="button" data-copy="winget install --id GitHub.cli">Kopieer</button></div>
-              <p class="muted"><a data-href="https://cli.github.com">cli.github.com</a> · daarna:
-                <button type="button" class="linkbtn" data-recheck>opnieuw controleren</button></p>
+              <p class="muted">Install the GitHub CLI:</p>
+              <div class="cmd"><code>winget install --id GitHub.cli</code><button type="button" data-copy="winget install --id GitHub.cli">Copy</button></div>
+              <p class="muted"><a data-href="https://cli.github.com">cli.github.com</a> · then:
+                <button type="button" class="linkbtn" data-recheck>check again</button></p>
             </div>
             <div class="w-help" id="w-gh-login" hidden>
-              <button type="button" id="w-gh-login-btn">Inloggen bij GitHub</button>
-              <button type="button" class="linkbtn" data-recheck>opnieuw controleren</button>
+              <button type="button" id="w-gh-login-btn">Log in to GitHub</button>
+              <button type="button" class="linkbtn" data-recheck>check again</button>
             </div>
           </div>
         </section>
@@ -254,27 +260,28 @@
         <section class="step">
           <div class="step-n">4</div>
           <div class="step-body">
-            <h3>Startcommando</h3>
-            <p class="muted">Dit wordt uitgevoerd als je een project opent.</p>
+            <h3>Start command</h3>
+            <p class="muted">This runs when you open a project.</p>
             <input name="claudeCmd" spellcheck="false" />
             <label class="check w-skip">
-              <input type="checkbox" name="skip" /> Permissievragen overslaan
+              <input type="checkbox" name="skip" /> Skip permission prompts
             </label>
-            <p class="muted small-note">Met <code>--dangerously-skip-permissions</code> vraagt Claude niet om toestemming voor elke actie. Dat werkt sneller, maar Claude mag dan alles uitvoeren in je project. Vink uit als je liever elke stap goedkeurt. Je kunt dit later wijzigen in Instellingen.</p>
+            <p class="muted small-note">With <code>--dangerously-skip-permissions</code> Claude does not ask for permission for each action. That is faster, but it lets Claude run anything in your project. Uncheck this if you would rather approve every step. You can change it later in Settings.</p>
           </div>
         </section>
         <div class="error" id="w-error"></div>
       </div>
       <div class="modal-foot">
-        <span class="muted small-note">Alles is later te wijzigen via ⚙ Instellingen.</span>
+        <span class="muted small-note">You can change everything later in ⚙ Settings.</span>
         <span class="spacer"></span>
-        <button type="submit" class="primary big" id="w-go">Aan de slag 🔥</button>
+        <button type="submit" class="primary big" id="w-go">Let's go 🔥</button>
       </div>
     </form>
   </div>
   <script src="../node_modules/@xterm/xterm/lib/xterm.js"></script>
   <script src="../node_modules/@xterm/addon-fit/lib/addon-fit.js"></script>
   <script src="../node_modules/@xterm/addon-web-links/lib/addon-web-links.js"></script>
+  <script src="../lib/i18n.js"></script>
   <script src="themes.js"></script>
   <script src="renderer.js"></script>
   <script src="changes.js"></script>

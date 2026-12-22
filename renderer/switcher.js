@@ -1,4 +1,4 @@
-/* global $, rootNodes, projMru, projName, tabsOf, markHtml, projStatus, openProject, activateProject, setFocus, focusSide */
+/* global $, tr, rootNodes, projMru, projName, tabsOf, markHtml, projStatus, openProject, activateProject, setFocus, focusSide */
 // Switch project. Ctrl+Tab: hold Ctrl, Tab through open projects, release to go there. Ctrl+P: search all projects.
 (() => {
   const el = $('#switcher');
@@ -18,7 +18,7 @@
       row.querySelector('.label').textContent = projName(p);
       return row;
     }));
-    if (!items.length) listEl.innerHTML = '<div class="iss-empty muted">Geen project gevonden.</div>';
+    if (!items.length) listEl.innerHTML = `<div class="iss-empty muted">${tr('No project found.')}</div>`;
     listEl.querySelector('.sel')?.scrollIntoView({ block: 'nearest' });
   }
 

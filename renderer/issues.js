@@ -1,4 +1,4 @@
-/* global api, $, tabs, activeTab, visible, selIdx, focusSide, ROOT, SETTINGS, projectOf, openTerminal, activateTab, setFocus */
+/* global api, $, tr, I18N, tabs, activeTab, visible, selIdx, focusSide, ROOT, SETTINGS, projectOf, openTerminal, activateTab, setFocus */
 // Issues / PR panel: live GitHub issues for the project in context.
 (() => {
   const POLL_MS = 20000;
@@ -31,16 +31,17 @@
   };
   function ago(iso) {
     const s = (Date.now() - new Date(iso)) / 1000;
-    if (s < 60) return 'zojuist';
-    const m = Math.floor(s / 60); if (m < 60) return `${m} min geleden`;
-    const h = Math.floor(m / 60); if (h < 24) return `${h} uur geleden`;
-    const d = Math.floor(h / 24); if (d < 30) return `${d} ${d === 1 ? 'dag' : 'dagen'} geleden`;
-    return new Date(iso).toLocaleDateString('nl-NL', { day: 'numeric', month: 'short', year: 'numeric' });
+    if (s < 60) return tr('just now');
+    const m = Math.floor(s / 60); if (m < 60) return tr('{n} min ago', { n: m });
+    const h = Math.floor(m / 60); if (h < 24) return tr('{n} hr ago', { n: h });
+    const d = Math.floor(h / 24); if (d < 30) return d === 1 ? tr('{n} day ago', { n: d }) : tr('{n} days ago', { n: d });
+    return new Date(iso).toLocaleDateString(I18N.locale(), { day: 'numeric', month: 'short', year: 'numeric' });
   }
+  const pickLabel = (it) => (it.isPR ? tr('Review with Claude') : tr('Pick up with Claude'));
   const stateBadge = (it) => {
     if (it.isPR && it.merged) return '<span class="badge merged">merged</span>';
     if (it.isPR && it.draft && it.state === 'open') return '<span class="badge draft">draft</span>';
-    return `<span class="badge ${it.state}">${it.state === 'open' ? 'open' : 'gesloten'}</span>`;
+    return `<span class="badge ${it.state}">${it.state === 'open' ? 'open' : tr('closed')}</span>`;
   };
 
   // Small, safe markdown renderer (everything is escaped first).
@@ -50,7 +51,7 @@
     s = s.replace(/```[^\n]*\n([\s\S]*?)```/g, (_, c) => { blocks.push(`<pre><code>${esc(c.replace(/\n$/, ''))}</code></pre>`); return `\u0000${blocks.length - 1}\u0000`; });
     let h = esc(s);
     h = h.replace(/&lt;!--[\s\S]*?--&gt;/g, '');
-    h = h.replace(/&lt;img[^&]*?src=&quot;(https?:[^&]+?)&quot;[\s\S]*?&gt;/gi, '<a data-href="$1">🖼 afbeelding</a>');
+    h = h.replace(/&lt;img[^&]*?src=&quot;(https?:[^&]+?)&quot;[\s\S]*?&gt;/gi, `<a data-href="$1">🖼 ${tr('image')}</a>`);
     h = h.replace(/`([^`\n]+)`/g, '<code>$1</code>');
     h = h.replace(/!\[([^\]]*)\]\((https?:[^)\s]+)\)/g, '<a data-href="$2">🖼 $1</a>');
     h = h.replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a data-href="$2">$1</a>');
@@ -69,7 +70,7 @@
     h = h.split(/\n{2,}/).map((p) => p.trim() ? `<p>${p.replace(/\n/g, '<br>')}</p>` : '').join('');
     h = h.replace(/<br>(<\/?(h5|blockquote)>)/g, '$1').replace(/(<\/(h5|blockquote)>)<br>/g, '$1');
     h = h.replace(/<p>(<table>[\s\S]*?<\/table>)<\/p>/g, '$1');
-    return h.replace(/\u0000(\d+)\u0000/g, (_, i) => blocks[+i]) || '<p class="muted">Geen beschrijving.</p>';
+    return h.replace(/\u0000(\d+)\u0000/g, (_, i) => blocks[+i]) || `<p class="muted">${tr('No description.')}</p>`;
   }
 
   // ---------- context ----------
@@ -99,7 +100,7 @@
     if (my !== seq) return;
     st.repo = repo;
     st.repoChecked = true;
-    if (repo) { repoEl.textContent = repo.full; repoEl.title = 'Open op GitHub'; }
+    if (repo) { repoEl.textContent = repo.full; repoEl.title = tr('Open on GitHub'); }
     render();
     if (repo) loadList();
   }
@@ -134,7 +135,7 @@
   async function loadDetail(number, silent) {
     if (!st.repo) return;
     const my = seq;
-    if (!silent) { detailEl.innerHTML = '<div class="iss-empty muted">Laden…</div>'; showDetail(); }
+    if (!silent) { detailEl.innerHTML = `<div class="iss-empty muted">${tr('Loading…')}</div>`; showDetail(); }
     try {
       const d = await api.ghIssue(st.repo.full, number);
       if (my !== seq || (st.detail && st.detail.number !== number && silent)) return;
@@ -163,15 +164,15 @@
     $('#cnt-pulls').textContent = st.loaded ? st.items.filter((i) => i.isPR).length : '';
     renderStatus();
     let msg = null;
-    if (!st.project) msg = 'Selecteer een project om de issues te zien.';
-    else if (st.repoChecked && !st.repo) msg = 'Geen GitHub-remote gekoppeld aan dit project.';
+    if (!st.project) msg = tr('Select a project to see its issues.');
+    else if (st.repoChecked && !st.repo) msg = tr('No GitHub remote linked to this project.');
     else if (st.error) msg = `<span class="err">${esc(st.error)}</span>`;
     if (msg) { listEl.innerHTML = `<div class="iss-empty muted">${msg}</div>`; return; }
-    if (!st.loaded) { listEl.innerHTML = '<div class="iss-empty muted">Laden…</div>'; return; }
+    if (!st.loaded) { listEl.innerHTML = `<div class="iss-empty muted">${tr('Loading…')}</div>`; return; }
     const items = filtered();
     st.sel = Math.max(0, Math.min(st.sel, items.length - 1));
     if (!items.length) {
-      listEl.innerHTML = `<div class="iss-empty muted">Geen ${st.kind === 'pulls' ? 'pull requests' : 'issues'} gevonden.</div>`;
+      listEl.innerHTML = `<div class="iss-empty muted">${st.kind === 'pulls' ? tr('No pull requests found.') : tr('No issues found.')}</div>`;
       return;
     }
     listEl.innerHTML = items.map((it, i) => `
@@ -186,7 +187,7 @@
           <span>${esc(it.user)} · ${ago(it.updated)}</span>
           ${it.comments ? `<span>💬 ${it.comments}</span>` : ''}
           <span class="avs">${it.assignees.map((a) => avatar(a.avatar, 16)).join('')}</span>
-          <button class="go" data-act="pick" title="${it.isPR ? 'Reviewen' : 'Oppakken'} met Claude (O)">▶</button>
+          <button class="go" data-act="pick" title="${pickLabel(it)} (O)">▶</button>
         </div>
       </div>`).join('');
     listEl.querySelector('.iss.sel')?.scrollIntoView({ block: 'nearest' });
@@ -196,8 +197,8 @@
     const live = st.repo && !st.error && st.lastUpdated;
     liveEl.className = 'live' + (live ? ' on' : st.error ? ' bad' : '');
     if (!st.repo) { statusEl.textContent = ''; return; }
-    statusEl.innerHTML = st.error ? '<span class="err">Verbinding mislukt, opnieuw over 20s</span>'
-      : st.lastUpdated ? `Live · bijgewerkt ${st.lastUpdated.toLocaleTimeString('nl-NL')}` : 'Verbinden…';
+    statusEl.innerHTML = st.error ? `<span class="err">${tr('Connection failed, retrying in 20s')}</span>`
+      : st.lastUpdated ? tr('Live · updated {time}', { time: st.lastUpdated.toLocaleTimeString(I18N.locale()) }) : tr('Connecting…');
   }
 
   function renderDetail() {
@@ -205,16 +206,16 @@
     if (!d) return;
     detailEl.innerHTML = `
       <div class="d-bar">
-        <button data-act="back" title="Terug (Esc)">← Terug</button>
+        <button data-act="back" title="${tr('Back (Esc)')}">${tr('← Back')}</button>
         <span class="spacer"></span>
-        <button data-act="github" title="Openen op GitHub (G)">GitHub ↗</button>
-        <button data-act="pick" class="primary" title="(O)">▶ ${d.isPR ? 'Reviewen' : 'Oppakken'} met Claude</button>
+        <button data-act="github" title="${tr('Open on GitHub (G)')}">GitHub ↗</button>
+        <button data-act="pick" class="primary" title="(O)">▶ ${pickLabel(d)}</button>
       </div>
       <div class="d-head">
         <h3><span class="num">#${d.number}</span> ${esc(d.title)}</h3>
         <div class="iss-meta">${stateBadge(d)} ${avatar(d.avatar)} <span><b>${esc(d.user)}</b> · ${ago(d.created)}</span></div>
         ${d.labels.length ? `<div class="lbls">${d.labels.map(labelHtml).join('')}</div>` : ''}
-        ${d.assignees.length ? `<div class="iss-meta">Toegewezen: ${d.assignees.map((a) => `${avatar(a.avatar)} ${esc(a.login)}`).join(', ')}</div>` : ''}
+        ${d.assignees.length ? `<div class="iss-meta">${tr('Assigned to:')} ${d.assignees.map((a) => `${avatar(a.avatar)} ${esc(a.login)}`).join(', ')}</div>` : ''}
       </div>
       <div class="md">${md(d.body)}</div>
       ${d.commentList.map((c) => `
@@ -249,7 +250,7 @@
       .replace(/\{number\}/g, it.number).replace(/\{title\}/g, it.title.replace(/"/g, "'"))
       .replace(/\{url\}/g, it.url).replace(/\{repo\}/g, st.repo.full);
     const prompt = fill(it.isPR
-      ? 'Review pull request #{number}: "{title}". Bekijk hem met `gh pr view {number} --comments` en `gh pr diff {number}` en geef een grondige review.'
+      ? tr('Review pull request #{number}: "{title}". Look at it with `gh pr view {number} --comments` and `gh pr diff {number}` and give a thorough review.')
       : (SETTINGS.issuePrompt || '')).replace(/\s*\r?\n\s*/g, ' ');
     const project = st.project;
     let t = findClaudeTab(project);
@@ -257,7 +258,7 @@
       await openTerminal(project);
       t = findClaudeTab(project);
       if (!t) return;
-      statusEl.textContent = 'Claude opstarten…';
+      statusEl.textContent = tr('Starting Claude…');
       await waitIdle(t);
       renderStatus();
     } else activateTab(t);
@@ -382,6 +383,8 @@
   setInterval(tick, POLL_MS);
   window.addEventListener('focus', tick);
   setInterval(() => { if (!panel.hidden && st.loaded && detailEl.hidden && !listEl.matches(':hover')) render(); }, 60000); // refresh "x min geleden"
+
+  document.addEventListener('langchange', () => { render(); if (st.detail) renderDetail(); if (st.repo) repoEl.title = tr('Open on GitHub'); });
 
   // public hooks for renderer.js
   window.issuesPanel = {

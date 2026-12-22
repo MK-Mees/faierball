@@ -8,6 +8,7 @@ const { execFile } = require('child_process');
 const claudeHooks = require('./lib/claude-hooks');
 const gitInfo = require('./lib/git');
 const projects = require('./lib/projects');
+const { tr, setLang, LANGS } = require('./lib/i18n');
 
 // ---------- Settings ----------
 const guessRoot = () => {
@@ -15,7 +16,12 @@ const guessRoot = () => {
   const herd = path.join(os.homedir(), 'Herd');
   return fsSync.existsSync(herd) ? herd : '';
 };
+const ISSUE_PROMPT = {
+  en: 'Pick up GitHub issue #{number}: "{title}". First read the issue with `gh issue view {number} --comments`, then create a new branch and implement it.',
+  nl: 'Pak GitHub issue #{number} op: "{title}". Lees eerst het issue met `gh issue view {number} --comments`, maak een nieuwe branch aan en implementeer het.',
+};
 const DEFAULTS = {
+  language: 'en',
   root: guessRoot(),
   onboarded: false, // first-run welcome screen done
   claudeCmd: process.env.AI_EDITOR_CMD || 'claude --dangerously-skip-permissions',
@@ -25,19 +31,27 @@ const DEFAULTS = {
   restore: true, // reopen the tabs of last time and resume Claude
   splash: true, // play the fAIerball gif on startup
   theme: { preset: 'nacht', colors: {} }, // colors: overrides/resolved colors (see renderer/themes.js)
-  issuePrompt: 'Pak GitHub issue #{number} op: "{title}". Lees eerst het issue met `gh issue view {number} --comments`, maak een nieuwe branch aan en implementeer het.',
+  issuePrompt: ISSUE_PROMPT.en,
 };
 const SETTINGS_FILE = () => path.join(app.getPath('userData'), 'settings.json');
 let settings = { ...DEFAULTS };
+
+/** Make the language active; an untouched issue prompt follows it. */
+function applyLanguage(s) {
+  setLang(s.language);
+  if (Object.values(ISSUE_PROMPT).includes(s.issuePrompt)) s.issuePrompt = ISSUE_PROMPT[s.language] || ISSUE_PROMPT.en;
+}
 
 function loadSettings() {
   try {
     const saved = JSON.parse(fsSync.readFileSync(SETTINGS_FILE(), 'utf8'));
     if (saved.onboarded === undefined) saved.onboarded = true; // settings from before the welcome screen existed
+    if (!LANGS.includes(saved.language)) saved.language = 'nl'; // settings from when the app was Dutch only
     settings = { ...DEFAULTS, ...saved };
   } catch {
     settings = { ...DEFAULTS }; // first run → welcome screen
   }
+  applyLanguage(settings);
 }
 
 const HEAVY = new Set(['node_modules', 'vendor']);
@@ -74,7 +88,7 @@ function createWindow() {
     if (/^https?:\/\//i.test(url)) shell.openExternal(url);
     return { action: 'deny' };
   });
-  win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  win.loadFile(path.join(__dirname, 'renderer', 'index.html'), { query: { lang: settings.language } });
 
   // Global shortcuts within the window, intercepted before xterm sees them.
   // Ctrl+Tab is handled in renderer.js: intercepting it here would also swallow the key-up of Ctrl.
@@ -160,7 +174,7 @@ ipcMain.handle('settings:set', async (_e, patch) => {
   if (typeof patch.root === 'string') {
     const r = path.resolve(patch.root.trim());
     const st = await fs.stat(r).catch(() => null);
-    if (!st || !st.isDirectory()) throw new Error('Map bestaat niet: ' + r);
+    if (!st || !st.isDirectory()) throw new Error(tr('Folder does not exist: {path}', { path: r }));
     next.root = r;
   }
   if (typeof patch.claudeCmd === 'string') next.claudeCmd = patch.claudeCmd.trim() || DEFAULTS.claudeCmd;
@@ -179,6 +193,8 @@ ipcMain.handle('settings:set', async (_e, patch) => {
   }
   if (patch.onboarded !== undefined) next.onboarded = !!patch.onboarded;
   if (typeof patch.issuePrompt === 'string') next.issuePrompt = patch.issuePrompt.trim() || DEFAULTS.issuePrompt;
+  if (LANGS.includes(patch.language)) next.language = patch.language;
+  applyLanguage(next);
   settings = next;
   watchRoot();
   await fs.mkdir(path.dirname(SETTINGS_FILE()), { recursive: true });
@@ -191,7 +207,7 @@ ipcMain.handle('dialog:pickDir', async (_e, start) => {
 });
 
 ipcMain.handle('fs:list', async (_e, dir) => {
-  if (!inside(dir)) throw new Error('Buiten projectenmap');
+  if (!inside(dir)) throw new Error(tr('Outside the projects folder'));
   const entries = await fs.readdir(dir, { withFileTypes: true });
   return entries
     .filter((e) => e.name !== '.git' && e.name !== 'desktop.ini' && !(settings.hideHeavy && e.isDirectory() && HEAVY.has(e.name)))
@@ -200,14 +216,14 @@ ipcMain.handle('fs:list', async (_e, dir) => {
 });
 
 ipcMain.handle('fs:read', async (_e, file) => {
-  if (!inside(file)) throw new Error('Buiten projectenmap');
+  if (!inside(file)) throw new Error(tr('Outside the projects folder'));
   const stat = await fs.stat(file);
-  if (stat.size > 5 * 1024 * 1024) throw new Error('Bestand is groter dan 5 MB');
+  if (stat.size > 5 * 1024 * 1024) throw new Error(tr('File is larger than 5 MB'));
   return fs.readFile(file, 'utf8');
 });
 
 ipcMain.handle('fs:write', async (_e, file, content) => {
-  if (!inside(file)) throw new Error('Buiten projectenmap');
+  if (!inside(file)) throw new Error(tr('Outside the projects folder'));
   await fs.writeFile(file, content, 'utf8');
   return true;
 });
@@ -250,7 +266,7 @@ ipcMain.handle('project:check', (_e, name) => projects.checkName(settings.root, 
 ipcMain.handle('project:create', (_e, name, withGit) => projects.create(settings.root, name, withGit));
 ipcMain.handle('git:status', (_e, dir) => (inside(dir) ? gitInfo.status(dir) : { repo: false }));
 ipcMain.handle('git:diff', (_e, dir, file, old) => {
-  if (!inside(dir)) throw new Error('Buiten projectenmap');
+  if (!inside(dir)) throw new Error(tr('Outside the projects folder'));
   return gitInfo.diff(dir, file, old);
 });
 
@@ -267,9 +283,9 @@ function onClaudeStatus(id, info) {
   if (!Notification.isSupported()) return;
   const name = path.relative(settings.root, sessionDirs.get(id)) || path.basename(settings.root);
   const [title, fallback] = {
-    done: [`🔥 ${name} is klaar`, 'Claude is klaar met je opdracht.'],
-    waiting: [`✋ ${name} wacht op jou`, 'Claude heeft je antwoord nodig.'],
-    failed: [`⚠ ${name} is gestopt`, 'Er ging iets mis bij Claude.'],
+    done: [tr('🔥 {name} is done', { name }), tr('Claude has finished your task.')],
+    waiting: [tr('✋ {name} is waiting for you', { name }), tr('Claude needs your answer.')],
+    failed: [tr('⚠ {name} has stopped', { name }), tr('Something went wrong with Claude.')],
   }[info.status];
   const text = info.message.replace(/[*_`#>]+/g, '').replace(/\s+/g, ' ').trim();
   dropToast(id);
@@ -303,7 +319,7 @@ let ghToken = null;
 async function token() {
   if (!ghToken) {
     try { ghToken = await run('gh', ['auth', 'token']); }
-    catch { throw new Error('Niet ingelogd bij GitHub. Voer `gh auth login` uit in een terminal.'); }
+    catch { throw new Error(tr('Not logged in to GitHub. Run `gh auth login` in a terminal.')); }
   }
   return ghToken;
 }
@@ -356,14 +372,14 @@ const slim = (i) => ({
 });
 
 ipcMain.handle('gh:list', async (_e, full, state) => {
-  if (!/^[\w.-]+\/[\w.-]+$/.test(full)) throw new Error('Ongeldige repo');
+  if (!/^[\w.-]+\/[\w.-]+$/.test(full)) throw new Error(tr('Invalid repo'));
   const st = ['open', 'closed', 'all'].includes(state) ? state : 'open';
   const { data, changed } = await ghApi(`repos/${full}/issues?state=${st}&per_page=100&sort=updated&direction=desc`);
   return { items: data.map(slim), changed };
 });
 
 ipcMain.handle('gh:issue', async (_e, full, number) => {
-  if (!/^[\w.-]+\/[\w.-]+$/.test(full)) throw new Error('Ongeldige repo');
+  if (!/^[\w.-]+\/[\w.-]+$/.test(full)) throw new Error(tr('Invalid repo'));
   const n = parseInt(number, 10);
   const [issue, comments] = await Promise.all([
     ghApi(`repos/${full}/issues/${n}`),
@@ -392,7 +408,7 @@ ipcMain.handle('clip:write', (_e, text) => clipboard.writeText(text));
 
 // ---------- PTY ----------
 ipcMain.handle('pty:create', (_e, { id, cwd, cols, rows, command, resume }) => {
-  if (!inside(cwd)) throw new Error('Buiten projectenmap');
+  if (!inside(cwd)) throw new Error(tr('Outside the projects folder'));
   const cmd = command === undefined
     ? claudeHooks.decorate(id, settings.claudeCmd, canResume(cwd, resume) ? resume : null)
     : command;
@@ -446,7 +462,7 @@ function playSplash() {
     s.once('ready-to-show', () => { s.show(); setTimeout(done, SPLASH_MS); });
     s.webContents.once('did-fail-load', done);
     setTimeout(done, SPLASH_MS + 4000); // safety net
-    s.loadFile(path.join(__dirname, 'renderer', 'splash.html'), { query: { v: app.getVersion() } });
+    s.loadFile(path.join(__dirname, 'renderer', 'splash.html'), { query: { v: app.getVersion(), lang: settings.language } });
   });
 }
 

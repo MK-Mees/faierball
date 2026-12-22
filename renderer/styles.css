@@ -96,7 +96,9 @@ button.ghost { background: transparent; border-color: var(--line); }
 .modal-body small { font-size: 11px; color: var(--muted); }
 .modal-body input:not([type=checkbox]) { font: 13px "Cascadia Mono", Consolas, monospace; color: var(--fg); background: var(--side);
   border: 1px solid var(--line); border-radius: 5px; padding: 7px 9px; outline: none; width: 100%; }
-.modal-body input:focus { border-color: var(--blue); }
+.modal-body select { font: inherit; font-size: 13px; color: var(--fg); background: var(--side); width: 160px;
+  border: 1px solid var(--line); border-radius: 5px; padding: 6px 8px; outline: none; }
+.modal-body input:focus, .modal-body select:focus { border-color: var(--blue); }
 .row-input { display: flex; gap: 8px; }
 .row-input button { white-space: nowrap; }
 .two { display: grid; grid-template-columns: 160px 1fr; gap: 16px; align-items: end; }
