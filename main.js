@@ -513,8 +513,10 @@ function setupAutoUpdate() {
   if (!app.isPackaged) return;
   let autoUpdater;
   try { ({ autoUpdater } = require('electron-updater')); } catch { return; }
-  autoUpdater.autoDownload = true;
+  autoUpdater.autoDownload = false; // see update-available
   autoUpdater.autoInstallOnAppQuit = true; // also installs when the user just closes the app
+  // Download each version once: otherwise every check verifies the installer again and brings back a dismissed toast.
+  autoUpdater.on('update-available', (info) => { if (info.version !== updateReady) autoUpdater.downloadUpdate().catch(() => {}); });
   autoUpdater.on('update-downloaded', (info) => {
     updateReady = info.version;
     win?.webContents.send('update:ready', info.version);
@@ -522,7 +524,7 @@ function setupAutoUpdate() {
   autoUpdater.on('error', () => {}); // offline etc. → try again later
   const check = () => autoUpdater.checkForUpdates().catch(() => {});
   setTimeout(check, 5000);
-  setInterval(check, 4 * 60 * 60 * 1000);
+  setInterval(check, 30 * 60 * 1000);
   ipcMain.handle('update:install', () => autoUpdater.quitAndInstall());
 }
 ipcMain.handle('update:pending', () => updateReady);
