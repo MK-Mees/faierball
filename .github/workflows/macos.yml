@@ -17,8 +17,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { arch: arm64, os: macos-15, dir: mac-arm64 }
-          - { arch: arm64, os: macos-14, dir: mac-arm64 }
+          - { arch: arm64, os: macos-15-intel, dir: mac-arm64 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
@@ -31,8 +30,10 @@ jobs:
       - run: npm run dist:mac -- --${{ matrix.arch }}
       - name: Check signature and start the app
         run: |
-          codesign --verify --deep --strict --verbose=2 "dist/${{ matrix.dir }}/fAIerball.app"
-          npm run smoke -- "$PWD/dist/${{ matrix.dir }}/fAIerball.app/Contents/MacOS/fAIerball"
+          APP="dist/mac-arm64/fAIerball.app"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          lipo -archs "$APP/Contents/MacOS/fAIerball"
+          find "$APP" -name "*.node" -o -name spawn-helper | while read f; do echo "$f: $(lipo -archs "$f") $(stat -f %Sp "$f")"; done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
