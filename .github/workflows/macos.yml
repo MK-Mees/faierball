@@ -17,8 +17,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { arch: arm64, os: macos-latest, dir: mac-arm64 }
-          - { arch: x64, os: macos-15-intel, dir: mac }
+          - { arch: arm64, os: macos-15, dir: mac-arm64 }
+          - { arch: arm64, os: macos-14, dir: mac-arm64 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
@@ -36,7 +36,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: fAIerball-macOS-${{ matrix.arch }}
+          name: fAIerball-macOS-${{ matrix.os }}
           path: |
             dist/*.dmg
             dist/smoke.png
