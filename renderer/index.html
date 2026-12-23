@@ -18,6 +18,7 @@
       <div id="tree" tabindex="0"></div>
       <div class="side-foot">
         <button id="newproj-btn" title="New project (Ctrl+Shift+N)">＋ New project</button>
+        <button id="friends-btn" hidden></button>
         <button id="account-btn" hidden></button>
         <button id="settings-btn" title="Settings (Ctrl+,)">⚙ Settings</button>
       </div>
@@ -306,6 +307,28 @@
     </div>
   </div>
 
+  <section id="friends" aria-labelledby="fr-title" hidden>
+    <div class="fr-head">
+      <button type="button" id="fr-back" class="ghost" title="Back to the list" aria-label="Back to the list">←</button>
+      <b id="fr-title"></b>
+      <button type="button" id="fr-remove" class="ghost" title="Remove friend" aria-label="Remove friend">🗑</button>
+      <button type="button" id="fr-close" class="ghost" title="Close" aria-label="Close">✕</button>
+    </div>
+    <form id="fr-add" autocomplete="off">
+      <div class="row-input"><input name="username" maxlength="20" placeholder="Username" aria-label="Username" spellcheck="false" /><button type="submit" class="primary">Add</button></div>
+      <div class="error"></div>
+    </form>
+    <div id="fr-list"></div>
+    <div id="fr-chat" hidden>
+      <div id="fr-safe"><details id="fr-safety"><summary>🔒 Safety code</summary>
+        <code id="fr-code"></code>
+        <p>Compare this code with your friend, by phone or in person. Is it the same? Then nobody is in between, not even our server. It changes when one of you uses a new device.</p>
+      </details></div>
+      <div id="fr-log" role="log"></div>
+      <form id="fr-form"><textarea name="text" rows="1" maxlength="2000" placeholder="Message" aria-label="Message"></textarea><button type="submit" class="primary" title="Send (Enter)" aria-label="Send (Enter)">➤</button></form>
+    </div>
+  </section>
+
   <div id="ask" class="modal-bg" role="alertdialog" aria-labelledby="ask-title" aria-describedby="ask-body" hidden>
     <div class="modal ask-box">
       <div class="modal-body"><b id="ask-title"></b><div id="ask-body" class="muted"></div></div>
@@ -420,6 +443,7 @@
   <script src="switcher.js"></script>
   <script src="newproject.js"></script>
   <script src="account.js"></script>
+  <script src="friends.js"></script>
   <script src="welcome.js"></script>
 </body>
 </html>

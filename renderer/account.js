@@ -195,6 +195,16 @@
     if (!st.account) { mode = 'login'; close(true); lock(); showErrors(forms.login, r); } else if (el.hidden) draw();
   }); });
 
+  /** Logged out by the server, for example because the password was changed on another device. */
+  window.accountLost = async () => {
+    if (passGate || !st.account || working) return;
+    st = await api.account('state');
+    if (st.account) return;
+    mode = 'login';
+    close(true);
+    lock();
+    showErrors(forms.login, { ok: false, reason: 'loggedout', errors: {} });
+  };
   window.accountOpen = () => !el.hidden;
   /** At startup: resolves once there is an account. */
   window.accountGate = () => ready.then(lock);

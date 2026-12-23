@@ -53,6 +53,8 @@ const site = require('http').createServer((req, res) => {
   res.end(req.url === '/two' ? '<h1>Page two</h1>' : '<meta name=viewport content="width=device-width"><h1>Page one</h1><a id=two href="/two">two</a> <a id=pop href="/two" target=_blank>pop</a> <a id=file href="file:///C:/">file</a>');
 });
 
+const { fakeServer, client } = require('./fake-friends');
+const chatServer = fakeServer();
 // The account server: one name is taken, everything else is fine
 let member = null;
 const server = require('http').createServer(async (req, res) => {
@@ -70,6 +72,7 @@ const server = require('http').createServer(async (req, res) => {
     return send(201, { token: 'fball_secret', account: member });
   }
   if (req.headers.authorization !== 'Bearer fball_secret' || !member) return send(401, {});
+  if (/^\/v1\/(sync|device|friends|messages)/.test(req.url)) return send(...chatServer.handle({ user: member.username, session: 'app' }, req.method, req.url.slice(3), d));
   if (req.method === 'PATCH') member.icon = d.icon;
   if (req.method === 'DELETE') return send(204);
   return send(200, { account: member });
@@ -159,6 +162,47 @@ const answers = async (what, n) => {
     await until('claude starts with our settings file', async () => (await js(SCREEN)).includes('FAKE-READY'));
     await until('claude is told about the app', async () => (await js(SCREEN)).includes('KNOWS-APP'));
     await until('live status arrives', () => js(`activeTab.status === 'busy'`));
+    // friends: Kim is a second app, with the real encryption
+    const kimDir = path.join(tmp, 'kim');
+    fs.mkdirSync(kimDir);
+    const kim = client(chatServer, 'Kim', kimDir);
+    kim.start();
+    const press = (q) => js(`document.querySelector('${q}').click()`);
+    const enter = (q, v) => js(`(() => { const x = document.querySelector('${q}'); x.value = ${JSON.stringify(v)}; x.dispatchEvent(new Event('input', { bubbles: true })); x.form.requestSubmit(); })()`);
+    const keep = async (name) => { await sleep(300); await shot(); fs.copyFileSync(path.join(repo, 'dist', 'smoke.png'), path.join(repo, 'dist', name)); };
+    await press('#friends-btn');
+    await until('the friends panel opens', () => js(`document.activeElement.name === 'username' && document.querySelector('#fr-list').textContent.includes('Nog geen vrienden')`));
+    await enter('#fr-add input', 'nobody');
+    await until('an unknown name is refused', () => js(`document.querySelector('#fr-add .error').textContent === 'Niemand heet zo'`));
+    await enter('#fr-add input', 'Kim');
+    await until('a request is sent', () => js(`document.querySelector('#fr-list').textContent.includes('Verzoek verstuurd')`));
+    await kim.sync();
+    chatServer.friendships.push({ id: 'F99', from: 'Sam', to: 'Mees', ok: false });
+    const chat = kim.state.people[0].id;
+    await kim.do('accept', { id: chat });
+    await js(`api.friends('watch', { id: 'x', focused: true })`);
+    await until('accepted, and a request from someone else', () => js(`document.querySelector('#fr-list button.fr-row b')?.textContent === 'Kim' && document.querySelector('#friends-btn .fr-count')?.textContent === '1'`));
+    await keep('smoke-friends.png');
+    await press('#fr-list div.fr-row .primary');
+    await until('accepting it', () => js(`document.querySelectorAll('#fr-list button.fr-row').length === 2`));
+    await press('#fr-list button.fr-row[data-id="' + chat + '"]');
+    await enter('#fr-form textarea', 'Hoi <b>Kim</b> 👋');
+    await until('a message is sent', () => js(`document.querySelector('.fr-msg.own:not(.sending):not(.failed) span')?.textContent === 'Hoi <b>Kim</b> 👋'`));
+    await kim.sync();
+    if (kim.chat(chat).join() !== '<Hoi <b>Kim</b> 👋') throw new Error('Kim got: ' + kim.chat(chat));
+    kim.do('send', { id: chat, text: 'Ha! Alles goed?\nIk zit in de keuken 🔥' });
+    await until('and the answer appears', () => js(`document.querySelector('.fr-msg:not(.own) span')?.textContent.includes('keuken 🔥')`));
+    await press('#fr-safety summary');
+    await until('the safety code is the same for both', async () => (await js(`document.querySelector('#fr-code').textContent`)) === kim.do('thread', { id: chat }).code);
+    await keep('smoke-chat.png');
+    if (chatServer.seen.some((m) => Buffer.from(m.body, 'base64').includes('keuken'))) throw new Error('the server can read it');
+    const stored = fs.readdirSync(profile).filter((f) => f.startsWith('chat-'));
+    if (stored.length !== 1 || Buffer.from(fs.readFileSync(path.join(profile, stored[0]), 'utf8'), 'base64').includes('keuken')) throw new Error('the conversation is readable on disk');
+    await js(`document.querySelector('#fr-form textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    kim.do('send', { id: chat, text: 'Nog iets' });
+    await sleep(300);
+    await js(`api.friends('watch', { id: 'x', focused: true })`);
+    await until('unread messages are counted', () => js(`document.querySelector('#friends-btn .fr-count')?.textContent === '1' && document.querySelector('#fr-list').textContent.includes('Nog iets')`));
     // managing the account
     await js(`document.querySelector('#account-btn').click()`);
     await until('your name and address are shown, not editable', () => js(`document.querySelector('#acc-name').textContent === 'Mees' && document.querySelector('#acc-email').textContent === 'a@b.nl' && !document.querySelector('#acc-profile input:not([type=radio])')`));
@@ -169,6 +213,7 @@ const answers = async (what, n) => {
     await until('and saves', () => js(`document.querySelector('#account-btn').textContent === '🦉Mees'`));
     await js(`document.querySelector('#acc-logout').click()`);
     await until('logging out locks the app again', async () => (await shown('#acc-login')) && !(await shown('#acc-close')) && (await js(`document.querySelector('#app').inert && tabs.length === 1`)));
+    if ((await shown('#friends')) || (await shown('#friends-btn')) || (await js(`document.querySelector('#fr-log').textContent + document.querySelector('#fr-list').textContent`))) throw new Error('friends are still visible after logging out');
     if (fs.existsSync(path.join(profile, 'account'))) throw new Error('the token is still there after logging out');
     await js(`document.querySelector('#acc-login [data-go=forgot]').click()`);
     await fill('forgot', { email: 'a@b.nl' });

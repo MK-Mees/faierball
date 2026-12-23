@@ -9,6 +9,7 @@ const claudeHooks = require('./lib/claude-hooks');
 const { plain } = require('./lib/activity');
 const about = require('./lib/about');
 const account = require('./lib/account');
+const friends = require('./lib/friends');
 const preview = require('./lib/preview');
 const gitInfo = require('./lib/git');
 const projects = require('./lib/projects');
@@ -210,10 +211,33 @@ ipcMain.handle('setup:ghLogin', async () => {
 
 // ---------- Account ----------
 const ACCOUNT_ACTIONS = ['state', 'refresh', 'registerCode', 'register', 'resetCode', 'reset', 'login', 'logout', 'update', 'password', 'remove'];
-ipcMain.handle('account', (_e, action, data) => {
+ipcMain.handle('account', async (_e, action, data) => {
   if (!ACCOUNT_ACTIONS.includes(action)) throw new Error('Unknown action');
-  return account[action](data || {});
+  const before = account.identity();
+  const r = await account[action](data || {});
+  if (account.identity() !== before) {
+    friends.changed();
+    if (action === 'remove' && r.ok) friends.wipe(before);
+  }
+  return r;
 });
+
+ipcMain.handle('friends', (_e, action, data) => {
+  if (!Object.hasOwn(friends.actions, action)) throw new Error('Unknown action');
+  return friends.actions[action](data || {});
+});
+/** Without the text: notifications stay behind in the system's own list. */
+function onFriendMessage({ id, username }) {
+  if (!win || win.isDestroyed() || !settings.notify || win.isFocused()) return;
+  win.flashFrame(true);
+  if (!Notification.isSupported()) return;
+  const key = 'friend ' + id;
+  dropToast(key);
+  const n = new Notification({ title: tr('💬 Message from {name}', { name: username }), body: tr('Click to read it.'), ...(isMac ? {} : { icon: path.join(__dirname, 'build', 'icon.png') }) });
+  n.on('click', () => { toasts.delete(key); toFront(); win?.webContents.send('friends:open', id); });
+  toasts.set(key, n);
+  n.show();
+}
 
 ipcMain.handle('settings:get', () => ({ ...settings, defaults: DEFAULTS }));
 ipcMain.handle('settings:set', async (_e, patch) => {
@@ -336,6 +360,12 @@ ipcMain.handle('git:diff', (_e, dir, file, old) => {
 // ---------- Claude status & notifications ----------
 const toasts = new Map(); // tab id -> Notification (also keeps it alive so the click works)
 const answered = new Set(); // tab ids whose notification is an answer while agents are still working
+function toFront() {
+  if (!win) return;
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+}
 function dropToast(id) { toasts.get(id)?.close(); toasts.delete(id); answered.delete(id); }
 
 function onClaudeStatus(id, info) {
@@ -358,11 +388,8 @@ function onClaudeStatus(id, info) {
   const n = new Notification({ title, body: text.length > 160 ? text.slice(0, 160) + '…' : text || fallback, ...(isMac ? {} : { icon: path.join(__dirname, 'build', 'icon.png') }) });
   n.on('click', () => {
     toasts.delete(id);
-    if (!win) return;
-    if (win.isMinimized()) win.restore();
-    win.show();
-    win.focus();
-    win.webContents.send('claude:open', id);
+    toFront();
+    win?.webContents.send('claude:open', id);
   });
   toasts.set(id, n);
   if (info.status === 'answered') answered.add(id);
@@ -622,6 +649,7 @@ app.whenReady().then(async () => {
   fixToastShortcut();
   watchRoot();
   account.setup({ file: path.join(app.getPath('userData'), 'account'), crypt: safeStorage, fetch: (url, opts) => net.fetch(url, opts), lang, packaged: app.isPackaged });
+  friends.setup({ dir: app.getPath('userData'), crypt: safeStorage, account, onMessage: onFriendMessage, onChange: (s) => { if (win && !win.isDestroyed()) win.webContents.send('friends', s); } });
   await claudeHooks.start(app.getPath('userData'), onClaudeStatus, (id, a) => win?.webContents.send('claude:activity', id, a));
   const splash = settings.splash !== false && !process.env.FAIERBALL_NO_SPLASH ? playSplash() : Promise.resolve();
   if (isMac) await refreshPath(); // before the first terminal or gh call

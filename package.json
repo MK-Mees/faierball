@@ -8,7 +8,8 @@
     "postinstall": "node scripts/fix-pty.js",
     "dist": "electron-builder --win nsis --x64",
     "dist:mac": "electron-builder --mac dmg --publish never",
-    "smoke": "node scripts/smoke.js",
+    "smoke": "node scripts/test-friends.js && node scripts/smoke.js",
+    "test:friends": "node scripts/test-friends.js",
     "release": "node scripts/release.js"
   },
   "keywords": [],
