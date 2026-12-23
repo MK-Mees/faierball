@@ -181,6 +181,7 @@
       if (r.ok) flash(tr(to === forms.reset ? 'If there is an account, a new code is on its way.' : 'A new code is on its way.'));
     } finally { working = b.disabled = false; }
   });
+  el.addEventListener('click', (e) => { if (e.target.closest('[data-privacy]')) api.openExternal(`https://github.com/MK-Mees/faierball/blob/main/PRIVACY${document.documentElement.lang === 'nl' ? '.nl' : ''}.md`); });
   btn.addEventListener('click', open);
   $('#acc-close').addEventListener('click', () => close());
   $('#acc-later').addEventListener('click', () => close(true));

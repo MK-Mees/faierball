@@ -31,6 +31,7 @@
 - **Live GitHub issues.** See the issues and PRs of the project you are working on, and pick one up with one click: Claude gets the issue as its task right away.
 - **Merge pull requests.** See whether the checks passed and whether there are conflicts, and merge without leaving the app. Then get the latest commits with the pull button under Changes.
 - **Claude knows fAIerball.** Claude gets a short explanation of the app ([lib/about.js](lib/about.js)), so it can point you to the right button. You can turn this off in ⚙ Settings.
+- **Friends.** Add friends by username and send each other messages without leaving the app. They are end-to-end encrypted: our server can't read them. You need a free account for the app; see the [privacy statement](PRIVACY.md).
 - **Themes.** Night, Fire, Forest, Ocean and Light, or pick your own colors.
 - **English or Dutch.** The app starts in English; choose your language in ⚙ Settings.
 - **Chat background.** A spinning fAIerball or your own picture, as transparent as you like.
@@ -53,7 +54,7 @@
 
 The app tells you when there is a new version, but on a Mac you download and install it yourself.
 
-You need a Claude account (Pro/Max subscription or API).
+You need a Claude account (Pro/Max subscription or API), and a free fAIerball account that you create on first start.
 
 ## Keyboard shortcuts
 

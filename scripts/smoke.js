@@ -139,6 +139,7 @@ const answers = async (what, n) => {
     if (await js(`rootNodes.length || tabs.length || !document.querySelector('#app').inert`)) throw new Error('the app already started');
     await js(`document.querySelector('#acc-register').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
     if (!(await shown('#account')) || (await shown('#acc-close'))) throw new Error('the account screen can be closed');
+    await until('with a link to the privacy statement', () => shown('#acc-register [data-privacy]'));
     await fill('register', { ...newbie, again: 'anders123' });
     await until('typos in the password are caught', () => js(`document.querySelector('#acc-register [data-for=again]').textContent.includes('niet gelijk')`));
     await fill('register', newbie);

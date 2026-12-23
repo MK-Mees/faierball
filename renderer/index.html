@@ -246,6 +246,7 @@
         <label>Password again<input name="again" type="password" required /><div class="error" data-for="again"></div></label>
         <div class="error" data-for="form"></div>
         <button type="submit" class="primary">Create account</button>
+        <div class="acc-links"><button type="button" class="linkbtn" data-privacy>What we store, and what we don't</button></div>
       </form>
       <form id="acc-code" class="modal-body" autocomplete="off" hidden>
         <p class="acc-sent"></p>
@@ -295,13 +296,14 @@
         </details>
         <details><summary>Delete account</summary>
           <form id="acc-remove" autocomplete="off">
-            <p class="muted">Your account is deleted right away and can't be restored. Your projects stay on this computer.</p>
+            <p class="muted">Your account, friends and conversations are deleted right away and can't be restored. Your projects stay on this computer.</p>
             <label>Current password<input name="current_password" type="password" required /><div class="error" data-for="current_password"></div></label>
             <div class="error" data-for="form"></div>
             <button type="submit" class="danger">Delete account</button>
           </form>
         </details>
         <button type="button" class="ghost" id="acc-logout">Log out</button>
+        <div class="acc-links"><button type="button" class="linkbtn" data-privacy>What we store, and what we don't</button></div>
       </div>
       <div class="modal-foot" id="acc-later" hidden><button type="button" class="ghost">Continue without an account for now</button></div>
     </div>
