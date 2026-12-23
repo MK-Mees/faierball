@@ -172,7 +172,7 @@ const answers = async (what, n) => {
     if (fs.existsSync(path.join(profile, 'account'))) throw new Error('the token is still there after logging out');
     await js(`document.querySelector('#acc-login [data-go=forgot]').click()`);
     await fill('forgot', { email: 'a@b.nl' });
-    await until('forgot your password: a code', () => shown('#acc-reset'));
+    await until('forgot your password: a code, if there is an account', async () => (await shown('#acc-reset')) && (await js(`document.querySelector('#acc-reset .acc-sent').textContent.startsWith('Is er een account met a@b.nl?')`)));
     await sleep(300);
     await shot();
     fs.copyFileSync(path.join(repo, 'dist', 'smoke.png'), path.join(repo, 'dist', 'smoke-reset.png'));

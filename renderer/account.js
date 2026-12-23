@@ -109,7 +109,9 @@
   }
   /** A code is on its way to the address in form `from`. */
   function sent(from, to) {
-    forms[to].querySelector('.acc-sent').textContent = tr('We sent a code to {email}. Nothing there? Look in your spam folder too.', { email: from.elements.email.value.trim() });
+    forms[to].querySelector('.acc-sent').textContent = tr(to === 'reset' // the server doesn't tell whether there is an account
+      ? 'Is there an account for {email}? Then a code is on its way. Nothing there? Look in your spam folder, or create an account.'
+      : 'We sent a code to {email}. Nothing there? Look in your spam folder too.', { email: from.elements.email.value.trim() });
     forms[to].elements.code.value = '';
     go(to);
   }
@@ -176,7 +178,7 @@
       const [from, to, action] = mode === 'code' ? [forms.register, forms.code, 'registerCode'] : [forms.forgot, forms.reset, 'resetCode'];
       const r = await api.account(action, read(from));
       showErrors(to, r);
-      if (r.ok) flash(tr('A new code is on its way.'));
+      if (r.ok) flash(tr(to === forms.reset ? 'If there is an account, a new code is on its way.' : 'A new code is on its way.'));
     } finally { working = b.disabled = false; }
   });
   btn.addEventListener('click', open);
