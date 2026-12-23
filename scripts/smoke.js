@@ -131,6 +131,8 @@ const answers = async (what, n) => {
   let failed = false;
   try {
     await connect();
+    // GitHub's Apple Silicon machines have a small screen, and then the window is small too
+    if (await js('innerWidth < 1400')) await send('Emulation.setDeviceMetricsOverride', { width: 1484, height: 861, deviceScaleFactor: 0, mobile: false });
     // the account
     const fill = (form, values) => js(`(() => { const f = document.querySelector('#acc-${form}'); for (const [k, v] of Object.entries(${JSON.stringify(values)})) { f.elements[k].value = v; } f.dispatchEvent(new Event('input')); f.requestSubmit(); })()`);
     const shown = (q) => js(`document.querySelector('${q}').getClientRects().length > 0`);
