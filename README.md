@@ -5,82 +5,82 @@
 <h1 align="center">fAIerball 🔥</h1>
 
 <p align="center">
-  Je projecten links, <a href="https://code.claude.com">Claude Code</a> rechts.<br />
-  Een lichte werkplek voor AI-coding op Windows: geen IDE nodig, alleen je projectmap en Claude.
+  Your projects on the left, <a href="https://code.claude.com">Claude Code</a> on the right.<br />
+  A lightweight workspace for AI coding on Windows and macOS: no IDE needed, just your projects folder and Claude.
 </p>
 
 <p align="center">
-  <a href="https://github.com/MK-Mees/faierball/releases/latest"><b>⬇ Download de nieuwste versie</b></a>
+  <a href="https://github.com/MK-Mees/faierball/releases/latest"><b>⬇ Download the latest version</b></a>
 </p>
 
 ---
 
-## Wat kan het?
+## What can it do?
 
-- **Projectenboom.** Blader door je projectmap en druk op Enter om Claude in dat project te starten.
-- **Tabs per project.** Elk project heeft een Claude-tab, en met **＋ Terminal** open je extra gewone terminals in de projectmap.
-- **Twee tabs naast elkaar.** Met **◫ Splitsen** zet je bijvoorbeeld Claude links en een terminal rechts. Versleep de rand om de breedte te kiezen.
-- **Zie waar Claude mee bezig is.** 🔥 = bezig, ✋ = wacht op jou, ✓ = klaar. Zit je in een ander venster, dan krijg je een Windows-melding; klik erop en je bent meteen bij het juiste project.
-- **Verder waar je was.** Bij het opstarten staan je tabs weer open en gaat Claude verder met hetzelfde gesprek.
-- **Wijzigingen bekijken.** Zie per project welke bestanden zijn aangepast sinds de laatste commit, met de verschillen erbij.
-- **Nieuw project** maken vanuit de projectenboom: leeg of met de Laravel-installer.
-- **Laravel Herd.** Open je `.test`-site, draai `migrate` of start `npm run dev` met één klik.
-- **Live preview.** Zet met **◱ Preview** je site onder in het rechterpaneel: klikbaar, ook in desktopformaat, en ververst als Claude klaar is. Sites van Herd worden vanzelf gevonden; bij andere projecten typ je het adres.
-- **`.env` en andere bestanden** bewerk je in een simpele editor (Ctrl+S om op te slaan).
-- **GitHub-issues live.** Zie de issues en PR's van het project waar je mee bezig bent, en pak er een op met één klik: Claude krijgt het issue meteen als opdracht.
-- **Pull requests mergen.** Zie of de checks geslaagd zijn en of er conflicten zijn, en merge zonder de app te verlaten. Daarna haal je de nieuwste commits binnen met de pull-knop bij Wijzigingen.
-- **Claude kent fAIerball.** Claude krijgt een korte uitleg over de app mee ([lib/about.js](lib/about.js)), zodat hij je op de juiste knop kan wijzen. Uit te zetten in ⚙ Settings.
-- **Thema's.** Nacht, Vuur, Bos, Oceaan en Licht, of kies je eigen kleuren.
-- **Engels of Nederlands.** De app start in het Engels; kies je taal in ⚙ Settings.
-- **Achtergrond in de chat.** Een draaiende fAIerball of je eigen foto, zo doorzichtig als je wilt.
-- **Werkt zichzelf bij.** Nieuwe versies worden automatisch gedownload.
+- **Project tree.** Browse your projects folder and press Enter to start Claude in a project.
+- **Tabs per project.** Every project has a Claude tab, and **＋ Terminal** opens extra plain terminals in the project folder.
+- **Two tabs side by side.** Use **◫ Split** to put Claude on the left and a terminal on the right, for example. Drag the edge to set the width.
+- **See what Claude is up to.** 🔥 = busy, ✋ = waiting for you, ✓ = done. If you are in another window you get a notification; click it to go straight to the right project.
+- **Continue where you left off.** On startup your tabs are open again and Claude picks up the same conversation.
+- **View changes.** See which files in a project changed since the last commit, with their diffs.
+- **New project** from the project tree: empty or with the Laravel installer.
+- **Laravel Herd.** Open your `.test` site, run `migrate` or start `npm run dev` with one click.
+- **Live preview.** **◱ Preview** shows your site at the bottom of the right panel: clickable, in desktop size or narrow, and reloaded when Claude is done. Herd sites are found automatically; for other projects you type the address.
+- **`.env` and other files** can be edited in a simple editor (Ctrl+S to save).
+- **Live GitHub issues.** See the issues and PRs of the project you are working on, and pick one up with one click: Claude gets the issue as its task right away.
+- **Merge pull requests.** See whether the checks passed and whether there are conflicts, and merge without leaving the app. Then get the latest commits with the pull button under Changes.
+- **Claude knows fAIerball.** Claude gets a short explanation of the app ([lib/about.js](lib/about.js)), so it can point you to the right button. You can turn this off in ⚙ Settings.
+- **Themes.** Night, Fire, Forest, Ocean and Light, or pick your own colors.
+- **English or Dutch.** The app starts in English; choose your language in ⚙ Settings.
+- **Chat background.** A spinning fAIerball or your own picture, as transparent as you like.
+- **Keeps itself up to date.** New versions are downloaded automatically on Windows; on a Mac you get a message.
 
-## Installeren op Windows
+## Installing on Windows
 
-1. Download **`fAIerball-Setup-x.y.z.exe`** via [Releases](https://github.com/MK-Mees/faierball/releases/latest) en start hem.
-2. Windows laat waarschijnlijk een blauwe melding zien ("Windows heeft uw pc beschermd"). Klik dan op **Meer info → Toch uitvoeren**. De app is (nog) niet digitaal ondertekend.
-3. Bij de eerste start helpt het welkomstscherm je met:
-   - je **projectenmap** kiezen;
-   - controleren of **Claude Code** geïnstalleerd is (zo niet: `irm https://claude.ai/install.ps1 | iex` in PowerShell);
-   - optioneel **GitHub** koppelen voor het issues-paneel (via de [GitHub CLI](https://cli.github.com)).
+1. Download **`fAIerball-Setup-x.y.z.exe`** from [Releases](https://github.com/MK-Mees/faierball/releases/latest) and run it.
+2. Windows will probably show a blue message ("Windows protected your PC"). Click **More info → Run anyway**. The app is not digitally signed (yet).
+3. On first start, the welcome screen helps you:
+   - choose your **projects folder**;
+   - check that **Claude Code** is installed (if not: `irm https://claude.ai/install.ps1 | iex` in PowerShell);
+   - optionally connect **GitHub** for the issues panel (through the [GitHub CLI](https://cli.github.com)).
 
-## Installeren op een Mac
+## Installing on a Mac
 
-1. Download via [Releases](https://github.com/MK-Mees/faierball/releases/latest) **`fAIerball-x.y.z-arm64.dmg`** (Apple Silicon: M1 en nieuwer) of **`fAIerball-x.y.z-x64.dmg`** (Intel). Open hem en sleep fAIerball naar **Programma's**.
-2. De app is (nog) niet ondertekend, dus macOS houdt hem de eerste keer tegen. Ga naar **Systeeminstellingen → Privacy en beveiliging** en klik onderaan op **Open toch**.
-3. Het welkomstscherm helpt je met de rest.
+1. From [Releases](https://github.com/MK-Mees/faierball/releases/latest), download **`fAIerball-x.y.z-arm64.dmg`** (Apple Silicon: M1 and newer) or **`fAIerball-x.y.z-x64.dmg`** (Intel). Open it and drag fAIerball to **Applications**.
+2. The app is not signed (yet), so macOS blocks it the first time. Go to **System Settings → Privacy & Security** and click **Open Anyway** at the bottom.
+3. The welcome screen helps you with the rest.
 
-Een nieuwe versie wordt gemeld in de app, maar die download en installeer je op een Mac zelf.
+The app tells you when there is a new version, but on a Mac you download and install it yourself.
 
-Je hebt een Claude-account nodig (Pro/Max-abonnement of API).
+You need a Claude account (Pro/Max subscription or API).
 
-## Sneltoetsen
+## Keyboard shortcuts
 
-| Toets | Actie |
+| Key | Action |
 |---|---|
-| `F1` / `F2` / `F3` | Mappen / terminal / issues & wijzigingen |
-| `Enter` | Project openen (start Claude) |
-| `Ctrl+Enter` | Claude in de geselecteerde submap |
-| `E` | `.env` van het project openen |
-| `Ctrl+Shift+T` | Nieuwe terminal in het project |
-| `Ctrl+Tab` | Wisselen tussen open projecten (Ctrl vasthouden) |
-| `Ctrl+P` | Project zoeken |
-| `Ctrl+PgUp` / `Ctrl+PgDn` | Vorige / volgende tab binnen het project |
-| `Ctrl+\` | Twee tabs naast elkaar aan/uit |
-| `F2` (nogmaals) | Naar de andere helft |
-| `Ctrl+Shift+N` | Nieuw project |
-| `Ctrl+F4` | Tab sluiten |
-| `O` (in issues) | Issue oppakken met Claude |
-| `M` (in een pull request) | Mergen (vraagt eerst om bevestiging) |
-| `P` (in Wijzigingen) | Nieuwste commits pullen |
-| `Ctrl+,` | Instellingen |
+| `F1` / `F2` / `F3` | Folders / terminal / issues & changes |
+| `Enter` | Open project (starts Claude) |
+| `Ctrl+Enter` | Claude in the selected subfolder |
+| `E` | Open the project's `.env` |
+| `Ctrl+Shift+T` | New terminal in the project |
+| `Ctrl+Tab` | Switch between open projects (hold Ctrl) |
+| `Ctrl+P` | Find project |
+| `Ctrl+PgUp` / `Ctrl+PgDn` | Previous / next tab within the project |
+| `Ctrl+\` | Two tabs side by side on/off |
+| `F2` (again) | Go to the other half |
+| `Ctrl+Shift+N` | New project |
+| `Ctrl+F4` | Close tab |
+| `O` (in issues) | Pick up issue with Claude |
+| `M` (in a pull request) | Merge (asks for confirmation first) |
+| `P` (in Changes) | Pull the latest commits |
+| `Ctrl+,` | Settings |
 
-Op een Mac gebruik je `⌘` in plaats van `Ctrl` (behalve bij `Ctrl+Tab`). Verder: `⌘1` / `⌘2` / `⌘3` voor de panelen, `⌘W` om een tab te sluiten en `⌥⌘←` / `⌥⌘→` voor de vorige / volgende tab.
+On a Mac, use `⌘` instead of `Ctrl` (except for `Ctrl+Tab`). Also: `⌘1` / `⌘2` / `⌘3` for the panels, `⌘W` to close a tab and `⌥⌘←` / `⌥⌘→` for the previous / next tab.
 
-## Over `--dangerously-skip-permissions`
+## About `--dangerously-skip-permissions`
 
-Standaard start fAIerball Claude met `--dangerously-skip-permissions`: Claude vraagt dan niet om toestemming voor elke actie. Dat werkt sneller, maar Claude mag dan alles uitvoeren in je project. Je kunt dit bij de eerste start of later in ⚙ Instellingen uitzetten.
+By default, fAIerball starts Claude with `--dangerously-skip-permissions`: Claude then does not ask for permission for every action. That is faster, but it also means Claude can run anything in your project. You can turn this off on first start or later in ⚙ Settings.
 
 ---
 
-Gefrituurd door MK Developers uit Groningen. Gebouwd met Electron, xterm.js en node-pty. Lettertype in de opstartanimatie: [Rye](https://fonts.google.com/specimen/Rye) (SIL Open Font License).
+Deep-fried by MK Developers from Groningen, the Netherlands. Built with Electron, xterm.js and node-pty. Font in the startup animation: [Rye](https://fonts.google.com/specimen/Rye) (SIL Open Font License).
