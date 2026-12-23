@@ -117,6 +117,33 @@ const answers = async (what, n) => {
     await sleep(400);
     await shot();
     fs.copyFileSync(path.join(repo, 'dist', 'smoke.png'), path.join(repo, 'dist', 'smoke-link.png'));
+    await js(`document.querySelector('#ask-cancel').click()`);
+    // Claude also listens to the mouse and opens links itself on Ctrl+click: it must not get that click
+    await js(`(() => { const t = activeTab.term; window.sent = ''; t.onData((d) => { window.sent += d; }); t.write('\\x1b[2J\\x1b[H\\x1b[?1000h\\x1b[?1006h\\x1b]8;;https://example.com/a?b=1\\x07a link\\x1b]8;;\\x07 https://example.com/plain text'); })()`);
+    await sleep(500);
+    const click = async (col, modifiers = 0) => {
+      const p = await js(`(() => { const r = activeTab.term.element.querySelector('.xterm-screen').getBoundingClientRect(); return { x: r.left + (${col} + 0.5) * r.width / activeTab.term.cols, y: r.top + 5 }; })()`);
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...p });
+      await sleep(200);
+      for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, ...p, button: 'left', clickCount: 1, modifiers });
+      await sleep(200);
+    };
+    for (const col of [2, 12]) {
+      await click(col, 2);
+      await until('Ctrl+click on a link asks', () => js('!askEl.hidden && !window.opened'));
+      await js(`document.querySelector('#ask-cancel').click()`);
+    }
+    const sent = await js('window.sent');
+    if (sent.includes('[<')) throw new Error('the program in the terminal got the click too: ' + JSON.stringify(sent));
+    await js('window.opened = null');
+    await click(2);
+    await until('a normal click asks too', () => js('!askEl.hidden && !window.opened'));
+    await js(`document.querySelector('#ask-cancel').click()`);
+    await js(`window.sent = ''`);
+    await click(45, 2);
+    await until('other clicks still reach the program', () => js(`askEl.hidden && window.sent.includes('[<16;') && window.sent.includes('m')`));
+    await js(`activeTab.term.write('\\x1b[?1000l\\x1b[?1006l')`);
+    await link();
     await js(`document.querySelector('#ask-ok').click()`);
     await until('and then opens', () => js(`askEl.hidden && window.opened === 'https://example.com/a?b=1'`));
     await js('window.opened = null');

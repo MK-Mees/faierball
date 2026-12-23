@@ -596,16 +596,26 @@ async function openTerminal(cwd, command, opts = {}) {
     activateTab(t);
   }
 
+  let overLink = false;
+  const hoverLink = { hover: () => { overLink = true; }, leave: () => { overLink = false; } };
   const term = new Terminal({
     fontFamily: '"Cascadia Mono", "Cascadia Code", Consolas, Menlo, monospace',
     fontSize: SETTINGS.fontSize || 13, lineHeight: 1.1, cursorBlink: true, scrollback: 10000, theme: termTheme(undefined, command === undefined),
     allowTransparency: command === undefined, allowProposedApi: true,
-    linkHandler: { activate: (_e, uri) => openLink(uri) }, // links with their own text; without this xterm asks with a system dialog
+    linkHandler: { activate: (_e, uri) => openLink(uri), ...hoverLink }, // links with their own text; without this xterm asks with a system dialog
   });
   const fit = new FitAddon.FitAddon();
   term.loadAddon(fit);
-  term.loadAddon(new WebLinksAddon.WebLinksAddon((_e, uri) => openLink(uri)));
+  term.loadAddon(new WebLinksAddon.WebLinksAddon((_e, uri) => openLink(uri), hoverLink));
   term.open(wrap);
+  // Claude opens a link itself on Ctrl+click. We already do that (and ask first), so don't pass that click on.
+  // On the screen element: xterm's own links listen there, the reporting to the program is one level up.
+  term.element.querySelector('.xterm-screen').addEventListener('mousedown', (e) => {
+    if (!overLink || e.button !== 0 || !(e.ctrlKey || e.metaKey) || term.modes.mouseTrackingMode === 'none') return;
+    e.preventDefault();
+    e.stopPropagation();
+    term.focus();
+  });
   t.term = term; t.fit = fit;
   try { fit.fit(); } catch {}
 
