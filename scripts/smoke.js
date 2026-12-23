@@ -44,6 +44,14 @@ if (isMac) fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\nexec "${proces
 else fs.writeFileSync(path.join(bin, 'claude.cmd'), `@"${process.execPath}" "${fake}" %*\r\n`);
 fs.writeFileSync(path.join(profile, 'settings.json'), JSON.stringify({ language: 'nl', root, onboarded: true, splash: false, notify: false, claudeCmd: 'claude' }));
 
+// A website for the live preview
+let visits = 0;
+const site = require('http').createServer((req, res) => {
+  if (req.url === '/') visits++;
+  res.setHeader('Content-Type', 'text/html');
+  res.end(req.url === '/two' ? '<h1>Page two</h1>' : '<meta name=viewport content="width=device-width"><h1>Page one</h1><a id=two href="/two">two</a> <a id=pop href="/two" target=_blank>pop</a> <a id=file href="file:///C:/">file</a>');
+});
+
 const PORT = 9377;
 const built = process.argv[2];
 const env = { ...process.env, PATH: bin + path.delimiter + process.env.PATH };
@@ -109,6 +117,9 @@ const answers = async (what, n) => {
     await until('second tab', () => js(`activeTab.command === ''`));
     await answers('plain terminal works', 70);
     await js('toggle(rootNodes[0], true)');
+    await until('the buttons are on the right, away from the tabs', () => js(`(() => { const r = (q) => document.querySelector(q).getBoundingClientRect(); return r('#tabs').right - r('#split-btn').right < 12 && r('#new-term').left >= r('#subtabs').right && r('#subtabs').width > 300; })()`));
+    await shot();
+    fs.copyFileSync(path.join(repo, 'dist', 'smoke.png'), path.join(repo, 'dist', 'smoke-tabs.png'));
     // links
     const link = () => js(`void activeTab.term.options.linkHandler.activate(null, 'https://example.com/a?b=1')`);
     await js(`window.open = (u) => { window.opened = u; }`);
@@ -165,6 +176,74 @@ const answers = async (what, n) => {
     await until('F1 brings them back', () => js(`!sidebar.hidden && document.activeElement === treeEl`));
     await js(`(async () => { showTree(false); for (const t of [...tabs]) await closeTab(t); })()`);
     await until('closing the last tab shows them', () => js(`!tabs.length && !sidebar.hidden && document.activeElement === treeEl`));
+    // live preview
+    await new Promise((r) => site.listen(0, '127.0.0.1', r));
+    const address = '127.0.0.1:' + site.address().port;
+    const page = (code) => js(`document.querySelector('webview').executeJavaScript(${JSON.stringify(code)}, true)`);
+    const type = (text) => js(`(() => { const u = document.querySelector('#pv-url'); u.value = ${JSON.stringify(text)}; u.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })()`);
+    await js(`select(visible.findIndex((n) => n.name === 'demo'))`);
+    await until('preview is off at first', () => js(`issuesPanel.project()?.endsWith('demo') && !document.querySelector('#pv-toggle').hidden && document.querySelector('#preview').hidden && !document.querySelector('webview')`));
+    await js(`document.querySelector('#pv-toggle').click()`);
+    await until('it asks for an address', () => js(`document.querySelector('#pv-msg').textContent.includes('localhost:5173')`));
+    await type(address);
+    await until('the site is shown', async () => (await page('document.body.innerText')).includes('Page one'));
+    const shape = () => js(`(() => { const v = document.querySelector('#pv-view'); return v.clientWidth / v.clientHeight; })()`);
+    await until('it has the shape of a desktop screen', async () => Math.abs((await shape()) - 16 / 9) < 0.03 && Math.abs((await page('innerWidth')) - 1280) < 30);
+    await js(`document.querySelector('#pv-desktop').click()`);
+    await until('or the width of the panel', async () => (await page('innerWidth')) < 400);
+    await until('the page gets nothing of the app', async () => (await page('typeof api + typeof require + typeof process')) === 'undefinedundefinedundefined');
+    await sleep(500); // the panel has stopped moving
+    const grown = () => js(`document.querySelector('#preview').classList.contains('big')`);
+    if (await grown()) throw new Error('it grew without the mouse on it');
+    const spot = await page(`(() => { const r = document.querySelector('#two').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    const at = await js(`(() => { const r = document.querySelector('webview').getBoundingClientRect(); return { x: r.x, y: r.y }; })()`);
+    for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
+      void send('Input.dispatchMouseEvent', { type, x: at.x + spot.x, y: at.y + spot.y, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 });
+      await sleep(150);
+    }
+    await until('you can click through it', () => js(`document.querySelector('webview').getURL().endsWith('/two') && document.querySelector('#pv-url').value.endsWith('/two')`));
+    if (await grown()) throw new Error('it grew during the click');
+    await js(`document.querySelector('#pv-back').click()`);
+    await until('and back', () => js(`document.querySelector('webview').getURL().endsWith('/')`));
+    await page(`document.querySelector('#file').click()`);
+    await page(`document.querySelector('#pop').click()`);
+    await until('a new window of the same site opens here', () => js(`document.querySelector('webview').getURL().endsWith('/two')`));
+    await type('/');
+    await until('a path works', async () => (await page('document.body.innerText')).includes('Page one'));
+    await js(`document.querySelector('#pv-desktop').click()`);
+    await until('desktop size', async () => Math.abs((await page('innerWidth')) - 1280) < 30);
+    await shot();
+    fs.copyFileSync(path.join(repo, 'dist', 'smoke.png'), path.join(repo, 'dist', 'smoke-preview.png'));
+    // it grows under the mouse, over the chat
+    const size = () => js(`(() => { const r = document.querySelector('#pv-box').getBoundingClientRect(); return { w: r.width, h: r.height, x: r.x + r.width / 2, y: r.y + r.height / 2, main: mainEl.clientWidth }; })()`);
+    const hover = (x, y) => { void send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }); };
+    hover(500, 300);
+    await until('normal size', async () => (await size()).w < 400);
+    await sleep(300);
+    const small = await size();
+    hover(small.x, small.y);
+    await until('it grows under the mouse', async () => { const s = await size(); return s.w > small.w * 1.5 && s.h > small.h * 1.2 && s.main === small.main; });
+    await until('desktop size stays, only larger', async () => Math.abs((await shape()) - 16 / 9) < 0.03 && Math.abs((await page('innerWidth')) - 1280) < 30);
+    await shot();
+    fs.copyFileSync(path.join(repo, 'dist', 'smoke.png'), path.join(repo, 'dist', 'smoke-preview-big.png'));
+    hover(small.x + 20, small.y + 20);
+    await sleep(600);
+    if ((await size()).w < small.w * 1.5) throw new Error('it shrank while the mouse was still on it');
+    hover(500, 300);
+    await until('and shrinks again', async () => (await size()).w === small.w);
+    await js('treeEl.focus()');
+    const before = visits;
+    await js(`document.dispatchEvent(new CustomEvent('claudedone', { detail: { project: issuesPanel.project() } }))`);
+    await until('reloads when Claude is done', () => visits > before);
+    site.closeAllConnections();
+    const port = site.address().port;
+    await new Promise((r) => site.close(r));
+    await js(`document.querySelector('#pv-reload').click()`);
+    await until('says so when the site is down', () => js(`document.querySelector('#pv-msg').textContent.includes('reageert niet')`));
+    await new Promise((r) => site.listen(port, '127.0.0.1', r));
+    await until('comes back by itself', () => js(`document.querySelector('#pv-msg').hidden`));
+    await js(`document.querySelector('#pv-toggle').click()`);
+    await until('closing it stops the page', () => js(`document.querySelector('#preview').hidden && !document.querySelector('webview')`));
     // pulling
     push('2\n');
     await js(`select(visible.findIndex((n) => n.name === 'shared'))`);

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, ipcMain, clipboard, shell, dialog, Notification } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, clipboard, shell, dialog, Notification, session } = require('electron');
 const path = require('path');
 const fs = require('fs/promises');
 const fsSync = require('fs');
@@ -7,6 +7,7 @@ const pty = require('node-pty');
 const { execFile } = require('child_process');
 const claudeHooks = require('./lib/claude-hooks');
 const about = require('./lib/about');
+const preview = require('./lib/preview');
 const gitInfo = require('./lib/git');
 const projects = require('./lib/projects');
 const background = require('./lib/background');
@@ -87,6 +88,7 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      webviewTag: true, // the live preview, see lib/preview.js
     },
   });
   if (!isMac) win.setMenuBarVisibility(false);
@@ -99,11 +101,12 @@ function createWindow() {
 
   // Global shortcuts within the window, intercepted before xterm sees them.
   // Ctrl+Tab is handled in renderer.js: intercepting it here would also swallow the key-up of Ctrl.
-  win.webContents.on('before-input-event', (event, input) => {
+  const onKey = (contents) => (event, input) => {
     const k = input.key;
     const mod = isMac ? input.meta : input.control;
     if (input.type !== 'keyDown') return;
     let action = null;
+    if (contents !== win.webContents && ((k === 'F5' && !input.alt) || (mod && !input.alt && k.toLowerCase() === 'r'))) { contents.reload(); event.preventDefault(); return; } // in the preview
     if (k === 'F1') action = 'focus-tree';
     else if (k === 'F2') action = 'focus-term';
     else if (isMac && mod && !input.alt && !input.shift && ['1', '2', '3'].includes(k)) action = ['focus-tree', 'focus-term', 'focus-issues'][k - 1]; // F-keys need fn on a Mac
@@ -121,12 +124,14 @@ function createWindow() {
     else if (input.control && k === 'PageDown') action = 'next-tab';
     else if (mod && !input.alt && !input.shift && k.toLowerCase() === 'p') action = 'find-project';
     else if (mod && input.shift && k.toLowerCase() === 'n') action = 'new-project';
-    else if (k === 'F12') { win.webContents.toggleDevTools(); event.preventDefault(); return; }
+    else if (k === 'F12') { contents.toggleDevTools(); event.preventDefault(); return; }
     if (action) {
       event.preventDefault();
       win.webContents.send('shortcut', action);
     }
-  });
+  };
+  win.webContents.on('before-input-event', onKey(win.webContents));
+  preview.setup(win, { session, onKey, openExternal: (url) => shell.openExternal(url) });
 
   win.on('closed', () => {
     for (const p of sessions.values()) { try { p.kill(); } catch {} }

@@ -55,6 +55,7 @@
         <span class="key">F3</span>
         <span id="iss-repo" class="iss-repo">Issues</span>
         <span id="iss-live" class="live" title="Live: refreshes every 20 seconds"></span>
+        <button id="pv-toggle" title="Show/hide live preview of the site" hidden>◱ Preview</button>
         <button id="iss-refresh" class="icon-btn" title="Refresh now (R)">⟳</button>
       </div>
       <div class="iss-kinds">
@@ -79,6 +80,17 @@
         <div id="chg-list" tabindex="0"></div>
         <div id="chg-diff" tabindex="0" hidden></div>
       </div>
+      <div id="pv-split" hidden></div>
+      <div id="preview" hidden><div id="pv-box">
+        <div id="pv-bar">
+          <button id="pv-back" title="Previous page">←</button>
+          <button id="pv-reload" title="Reload (F5)">⟳</button>
+          <input id="pv-url" placeholder="localhost:5173" title="Address of the site; empty = automatic" spellcheck="false" />
+          <button id="pv-desktop" title="Desktop size, scaled down">Desktop</button>
+          <button id="pv-open" title="Open in your browser">↗</button>
+        </div>
+        <div id="pv-view"><div id="pv-msg" class="muted" hidden></div></div>
+      </div></div>
     </aside>
   </div>
 
@@ -319,6 +331,7 @@
   <script src="background.js"></script>
   <script src="renderer.js"></script>
   <script src="changes.js"></script>
+  <script src="preview.js"></script>
   <script src="issues.js"></script>
   <script src="switcher.js"></script>
   <script src="newproject.js"></script>

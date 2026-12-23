@@ -160,7 +160,7 @@ api.onClaudeStatus((id, { status, sessionId }) => {
   if (!t || t.dead) return;
   if (sessionId && t.sessionId !== sessionId) { t.sessionId = sessionId; saveSession(); }
   if (status === 'resumed') { if (t.status === 'waiting') setStatus(t, 'busy'); } else setStatus(t, status);
-  if (status !== 'busy') document.dispatchEvent(new Event('claudedone'));
+  if (status !== 'busy') document.dispatchEvent(new CustomEvent('claudedone', { detail: { project: t.project } }));
 });
 api.onClaudeOpen((id) => {
   const t = tabById.get(id);

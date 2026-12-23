@@ -25,6 +25,7 @@
 - **Wijzigingen bekijken.** Zie per project welke bestanden zijn aangepast sinds de laatste commit, met de verschillen erbij.
 - **Nieuw project** maken vanuit de projectenboom: leeg of met de Laravel-installer.
 - **Laravel Herd.** Open je `.test`-site, draai `migrate` of start `npm run dev` met één klik.
+- **Live preview.** Zet met **◱ Preview** je site onder in het rechterpaneel: klikbaar, ook in desktopformaat, en ververst als Claude klaar is. Sites van Herd worden vanzelf gevonden; bij andere projecten typ je het adres.
 - **`.env` en andere bestanden** bewerk je in een simpele editor (Ctrl+S om op te slaan).
 - **GitHub-issues live.** Zie de issues en PR's van het project waar je mee bezig bent, en pak er een op met één klik: Claude krijgt het issue meteen als opdracht.
 - **Pull requests mergen.** Zie of de checks geslaagd zijn en of er conflicten zijn, en merge zonder de app te verlaten. Daarna haal je de nieuwste commits binnen met de pull-knop bij Wijzigingen.

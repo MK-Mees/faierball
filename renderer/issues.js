@@ -94,6 +94,7 @@
     Object.assign(st, { project: p, repo: null, repoChecked: false, items: [], loaded: false, error: null, sel: 0, detail: null, fresh: new Set(), lastUpdated: null });
     detailEl.hidden = true; listEl.hidden = false;
     window.changesPanel?.refresh();
+    window.previewPanel?.setProject(p);
     if (!p) { repoEl.textContent = 'Issues'; render(); return; }
     repoEl.textContent = p.slice(p.lastIndexOf(sep) + 1);
     render();
@@ -466,6 +467,7 @@
     toggleBtn.classList.toggle('on', v);
     localStorage.setItem('issuesOpen', v ? '1' : '0');
     if (v) { const p = contextProject(); if (p !== st.project) setProject(p); else loadList(); window.changesPanel?.refresh(); }
+    window.previewPanel?.setProject(st.project);
   }
   toggleBtn.addEventListener('click', () => {
     setVisible(panel.hidden);
