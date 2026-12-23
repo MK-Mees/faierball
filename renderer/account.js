@@ -2,7 +2,7 @@
 // The user's account: register, log in and manage. You need one to use the app: accountGate() locks it until you're logged in.
 (() => {
   const el = $('#account');
-  const btn = $('#account-btn');
+  const btn = $('#account-open');
   const forms = { register: $('#acc-register'), code: $('#acc-code'), login: $('#acc-login'), forgot: $('#acc-forgot'), reset: $('#acc-reset'), profile: $('#acc-profile'), password: $('#acc-password'), remove: $('#acc-remove') };
   let st = { enabled: false, account: null, icons: {} };
   const OUT = ['register', 'code', 'login', 'forgot', 'reset']; // the screens when logged out
@@ -21,7 +21,11 @@
     const face = document.createElement('span');
     face.className = 'avatar';
     face.textContent = iconOf(a?.icon);
-    btn.replaceChildren(face, a ? a.username : tr('Create an account'));
+    btn.textContent = a ? tr('👤 Your account') : tr('👤 Log in or create an account');
+    const name = document.createElement('span');
+    name.className = 'me-name';
+    name.textContent = a ? a.username : tr('Not logged in');
+    $('#me-label').replaceChildren(...(st.enabled ? [face, name] : [tr('⚙ Settings')]));
     $('#acc-title').textContent = a ? tr('Your account') : tr('Join fAIerball');
     $('#acc-tabs').hidden = !!a;
     $('#acc-tabs').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.mode === TAB[mode]));

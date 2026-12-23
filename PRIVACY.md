@@ -13,7 +13,7 @@ fAIerball is made by MK Developers from Groningen, the Netherlands. We are respo
 | Username and character | your account; visible to friends and to people you send a request | until you delete your account |
 | Email address | logging in, and codes to confirm your address or reset your password; others never see it | until you delete your account |
 | Password | logging in; only as a hash, so we don't know it | until you delete your account |
-| Where you are logged in: a login key, a public encryption key and when it was last used | staying logged in, and encrypting messages for that device | until you log out, at most a year |
+| Where you are logged in: a login key, a public encryption key and when it was last used | staying logged in, encrypting messages for that device, and showing your friends whether you are online or when you last were | until you log out, at most a year |
 | Friends and requests, including declined ones | your list of friends; and making sure a declined request doesn't come back | until one of you ends the friendship or deletes the account |
 | Messages that haven't been delivered yet, encrypted, with from whom, for whom and when | delivering them | until they are delivered, at most about 30 days |
 | Codes from emails, as a hash, with the email address | checking that the address is yours | valid for 15 minutes, deleted within a day or two |

@@ -2,9 +2,10 @@
 const path = require('path');
 
 function fakeServer() {
-  const s = { friendships: [], devices: [], mail: [], seen: [], n: 0 };
+  const s = { friendships: [], devices: [], mail: [], seen: [], last: {}, n: 0 };
   /** `who`: { user, session }. Returns [status, data]. */
   s.handle = (who, method, url, d = {}) => {
+    s.last[who.user] = Date.now();
     const device = s.devices.find((x) => x.session === who.session);
     const keys = (user) => s.devices.filter((x) => x.user === user).map((x) => x.key);
     const other = (f) => (f.from === who.user ? f.to : f.from);
@@ -14,6 +15,7 @@ function fakeServer() {
         device: device?.key || null, devices: keys(who.user),
         friends: s.friendships.filter((x) => x.from === who.user || x.to === who.user).map((x) => ({
           id: x.id, username: other(x), icon: 'robot', status: x.ok ? 'friends' : x.from === who.user ? 'outgoing' : 'incoming', devices: x.ok ? keys(other(x)) : [],
+          ...(x.ok && { online: Date.now() - s.last[other(x)] < 60000, last_seen: s.last[other(x)] ? new Date(s.last[other(x)]).toISOString() : null }),
         })),
         messages: s.mail.filter((m) => m.to === device?.key).slice(0, 50).map(({ to, ...m }) => ({ ...m, mine: m.user === who.user })),
       }];

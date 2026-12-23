@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('api', {
   account: (action, data) => ipcRenderer.invoke('account', action, data),
   friends: (action, data) => ipcRenderer.invoke('friends', action, data),
   onFriends: (cb) => ipcRenderer.on('friends', (_e, state) => cb(state)),
+  onFriendsMessage: (cb) => ipcRenderer.on('friends:message', (_e, id) => cb(id)),
   onFriendsOpen: (cb) => ipcRenderer.on('friends:open', (_e, id) => cb(id)),
   getSettings: () => ipcRenderer.invoke('settings:get'),
   setSettings: (patch) => ipcRenderer.invoke('settings:set', patch),

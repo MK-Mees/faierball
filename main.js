@@ -34,7 +34,7 @@ const DEFAULTS = {
   claudeCmd: process.env.AI_EDITOR_CMD || 'claude --dangerously-skip-permissions',
   fontSize: 13,
   hideHeavy: false, // hide node_modules & vendor in the tree
-  notify: true, // notification when Claude is done or needs input
+  notify: true, // notification when Claude is done or needs input, or a friend sends a message
   restore: true, // reopen the tabs of last time and resume Claude
   background: background.normalize({}), // behind the Claude chats: spinning ball, own picture or none
   aboutApp: true, // tell Claude about fAIerball (lib/about.js)
@@ -226,9 +226,11 @@ ipcMain.handle('friends', (_e, action, data) => {
   if (!Object.hasOwn(friends.actions, action)) throw new Error('Unknown action');
   return friends.actions[action](data || {});
 });
-/** Without the text: notifications stay behind in the system's own list. */
+/** A pop-up in the app, and one from the system if you're somewhere else. That one is without the text: it stays behind in the system's own list. */
 function onFriendMessage({ id, username }) {
-  if (!win || win.isDestroyed() || !settings.notify || win.isFocused()) return;
+  if (!win || win.isDestroyed() || !settings.notify) return;
+  win.webContents.send('friends:message', id);
+  if (win.isFocused()) return;
   win.flashFrame(true);
   if (!Notification.isSupported()) return;
   const key = 'friend ' + id;

@@ -15,12 +15,20 @@
   const drafts = new Map();
 
   const make = (tag, cls, text) => { const x = document.createElement(tag); if (cls) x.className = cls; if (text !== undefined) x.textContent = text; return x; };
-  const avatar = (p) => make('span', 'avatar', icons[p.icon] || '👤');
+  const avatar = (p) => make('span', 'avatar' + (p.online ? ' online' : ''), icons[p.icon] || '👤');
   const person = (id) => st.people.find((p) => p.id === id);
   const lang = () => document.documentElement.lang || 'en';
   const day = (t) => new Date(t).toDateString();
   const time = (t) => new Date(t).toLocaleTimeString(lang(), { hour: '2-digit', minute: '2-digit' });
   const date = (t) => new Date(t).toLocaleDateString(lang(), { weekday: 'long', day: 'numeric', month: 'long' });
+  /** "online", or when they last were; nothing if we don't know. */
+  function presence(p) {
+    if (p.status !== 'friends' || (!p.online && !p.seen)) return '';
+    if (p.online) return tr('online');
+    const ago = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(p.seen).setHours(0, 0, 0, 0)) / 86400e3);
+    const when = ago < 1 ? time(p.seen) : ago === 1 ? tr('yesterday') : new Date(p.seen).toLocaleDateString(lang(), { day: 'numeric', month: 'short' });
+    return tr('last online {when}', { when });
+  }
   const problem = (r) => Object.values(r.errors || {})[0] || {
     busy: tr('Too many attempts. Wait a while and try again.'),
     gone: tr('That is no longer possible.'),
@@ -46,7 +54,9 @@
     const text = make('span', 'fr-who');
     const last = p.status === 'gone' ? tr('No longer friends') : p.status === 'incoming' ? tr('wants to be friends') : p.status === 'outgoing' ? tr('Request sent')
       : p.last ? (p.last.mine ? tr('You: {text}', { text: p.last.text }) : p.last.text) : tr('Say hello 👋');
-    text.append(make('b', '', p.username), make('small', '', last));
+    const top = make('span', 'fr-top');
+    top.append(make('b', '', p.username), make('small', 'fr-when', presence(p)));
+    text.append(top, make('small', '', last));
     r.append(avatar(p), text);
     if (p.status === 'incoming') r.append(button('✓', tr('Accept'), async () => { if (await act('accept', p)) flash(tr('You and {name} are friends now 🔥', { name: p.username })); }, 'primary'), button('✕', tr('Decline'), () => act('decline', p)));
     if (p.status === 'outgoing') r.append(button('✕', tr('Cancel request'), () => act('remove', p), 'ghost'));
@@ -90,7 +100,7 @@
     if (!p) { show(null); return; }
     const t = await api.friends('thread', { id });
     if (openId !== id || !person(id)) return;
-    $('#fr-title').replaceChildren(avatar(p), p.username);
+    $('#fr-title').replaceChildren(avatar(p), make('span', 'fr-name', p.username), make('small', 'fr-when', presence(p)));
     $('#fr-safe').hidden = !t?.code;
     $('#fr-code').textContent = t?.code || '';
     form.hidden = p.status !== 'friends';
@@ -112,7 +122,9 @@
     const waiting = st.people.reduce((n, p) => n + (p.status === 'incoming' ? 1 : p.unread), 0);
     btn.hidden = !st.me;
     btn.replaceChildren(tr('👥 Friends'), ...(waiting ? [make('span', 'fr-count', String(waiting))] : []));
-    if (!st.me) { close(false); return; }
+    $('#me-count').hidden = !waiting; // also visible while the menu is closed
+    $('#me-count').textContent = waiting || '';
+    if (!st.me) { close(false); forget(); return; }
     if (el.hidden) return;
     const chat = !!openId;
     list.hidden = addForm.hidden = chat;
@@ -139,10 +151,11 @@
     if (id) (person(id)?.status === 'friends' ? input : $('#fr-back')).focus();
     else (list.querySelector(`button.fr-row[data-id="${CSS.escape(was || '')}"]`) || addForm.elements.username).focus();
   }
+  /** Logged out: nothing stays behind in the page, also if the panel was already closed. */
+  function forget() { drafts.clear(); input.value = ''; [log, list, $('#fr-title'), $('#fr-code'), $('#msg-open')].forEach((x) => x.replaceChildren()); }
   function close(focus = true) {
     if (el.hidden) return;
     if (openId) drafts.set(openId, input.value);
-    if (!st.me) { drafts.clear(); log.replaceChildren(); list.replaceChildren(); }
     el.hidden = true;
     openId = null;
     watch();
@@ -190,13 +203,38 @@
   window.addEventListener('blur', watch);
   document.addEventListener('langchange', () => { drawn = ''; draw(); });
 
+  // ---------- The pop-up for a new message ----------
+  const pop = $('#msg-toast');
+  let popId = null;
+  let popTimer = null;
+  const popHide = () => { clearTimeout(popTimer); pop.hidden = true; popId = null; };
+  /** It goes away by itself, but not before you could have seen it: the time only runs while the app is in front. */
+  const popWait = () => { clearTimeout(popTimer); if (popId && document.hasFocus() && !pop.matches(':hover')) popTimer = setTimeout(popHide, 8000); };
+  function popShow(id) {
+    const p = person(id);
+    if (!p?.last || (openId === id && document.hasFocus())) return;
+    popId = id;
+    const text = make('span', 'fr-who');
+    text.append(make('b', '', p.username), make('small', '', p.last.text));
+    $('#msg-open').replaceChildren(avatar(p), text);
+    pop.hidden = false;
+    popWait();
+  }
+  $('#msg-open').addEventListener('click', () => { const id = popId; popHide(); if (person(id)) show(id); });
+  $('#msg-close').addEventListener('click', popHide);
+  pop.addEventListener('mouseenter', () => clearTimeout(popTimer));
+  pop.addEventListener('mouseleave', popWait);
+  window.addEventListener('focus', popWait);
+
   const update = (next) => {
     const lost = st.me && !next.me;
     st = next;
     draw();
+    if (popId && !person(popId)?.unread) popHide(); // read, or logged out
     if (lost) window.accountLost();
   };
   api.onFriends(update);
+  api.onFriendsMessage(popShow);
   api.onFriendsOpen((id) => { if (person(id)) show(id); });
   api.account('state').then((r) => { icons = r.icons; return api.friends('state'); }).then(update);
   window.friendsOpen = () => !el.hidden;

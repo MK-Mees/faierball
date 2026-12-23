@@ -17,10 +17,15 @@
       </div>
       <div id="tree" tabindex="0"></div>
       <div class="side-foot">
-        <button id="newproj-btn" title="New project (Ctrl+Shift+N)">＋ New project</button>
-        <button id="friends-btn" hidden></button>
-        <button id="account-btn" hidden></button>
-        <button id="settings-btn" title="Settings (Ctrl+,)">⚙ Settings</button>
+        <button id="newproj-btn" class="primary" title="New project (Ctrl+Shift+N)">＋ New project</button>
+        <div id="me">
+          <div id="me-menu" role="menu" aria-labelledby="me-label" hidden>
+            <button type="button" id="account-open" role="menuitem" tabindex="-1"></button>
+            <button type="button" id="friends-btn" role="menuitem" tabindex="-1" hidden></button>
+            <button type="button" id="settings-btn" role="menuitem" tabindex="-1" title="Settings (Ctrl+,)"><span>⚙ Settings</span> <span class="key">Ctrl+,</span></button>
+          </div>
+          <button type="button" id="account-btn" aria-haspopup="menu" aria-expanded="false"><span id="me-label"></span><span id="me-count" class="fr-count" hidden></span></button>
+        </div>
       </div>
     </aside>
     <div id="splitter"></div>
@@ -129,7 +134,7 @@
           </label>
         </div>
         <div class="checks">
-          <label class="check"><input name="notify" type="checkbox" /> Windows notification when Claude is done or waiting for you</label>
+          <label class="check"><input name="notify" type="checkbox" /> Windows notification when Claude is done or waiting for you, or a friend sends a message</label>
           <label class="check"><input name="aboutApp" type="checkbox" /> Tell Claude about fAIerball, so it can point you to the right button</label>
           <label class="check"><input name="confirmLinks" type="checkbox" /> Ask before opening a link from a chat or terminal</label>
           <label class="check"><input name="restore" type="checkbox" /> Continue where you left off on startup</label>
@@ -347,6 +352,10 @@
   <div id="flash" role="status" hidden></div>
 
   <!-- Update available -->
+  <div id="msg-toast" class="toast" role="status" hidden>
+    <button type="button" id="msg-open"></button>
+    <button type="button" id="msg-close" class="ghost" title="Close">✕</button>
+  </div>
   <div id="update-toast" class="toast" hidden>
     <img src="../build/icon-64.png" alt="" />
     <div><b>New version ready</b><span class="muted" id="update-version"></span></div>
@@ -445,6 +454,7 @@
   <script src="switcher.js"></script>
   <script src="newproject.js"></script>
   <script src="account.js"></script>
+  <script src="memenu.js"></script>
   <script src="friends.js"></script>
   <script src="welcome.js"></script>
 </body>

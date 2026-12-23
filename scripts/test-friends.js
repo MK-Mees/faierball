@@ -44,6 +44,18 @@ const ok = (what) => console.log('✓ ' + what);
   assert.equal(bob.state.people[0].status, 'incoming');
   await bob.do('accept', { id });
   await ann.sync();
+  assert.deepEqual([ann.state.people[0].online, Math.abs(ann.state.people[0].seen - Date.now()) < 5000], [true, true]);
+  s.last.Bob = Date.now() - 3600e3;
+  await ann.sync();
+  assert.deepEqual([ann.state.people[0].online, ann.state.people[0].seen], [false, s.last.Bob]);
+  await bob.sync();
+  await ann.sync();
+  ann.offline = true;
+  await ann.sync();
+  assert.equal(ann.state.people[0].online, false); // without a connection we don't know
+  ann.offline = false;
+  await ann.sync();
+  ok('you see whether a friend is online, or when they last were');
   const secret = 'Frikandel speciaal 🍟 om 12:30?';
   assert(ann.do('send', { id, text: secret }));
   ann.do('send', { id, text: 'x' });

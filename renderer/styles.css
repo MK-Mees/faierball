@@ -71,13 +71,11 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg);
 .tab .mod { color: var(--accent); }
 
 /* Sidebar footer + settings */
-.side-foot { padding: 6px; border-top: 1px solid var(--line); }
+.side-foot { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-top: 1px solid var(--line); }
 button { font: inherit; color: var(--fg); background: var(--line); border: 1px solid transparent;
   border-radius: 5px; padding: 5px 12px; cursor: pointer; }
 button:hover { background: var(--btn-hover); }
 button:focus-visible { outline: 1px solid var(--blue); }
-#settings-btn { width: 100%; text-align: left; background: transparent; color: var(--muted); }
-#settings-btn:hover { background: var(--hover); color: var(--fg); }
 button.primary { background: var(--accent); color: var(--on-accent); font-weight: 600; }
 button.primary:hover { background: var(--accent-hover); }
 button.ghost { background: transparent; border-color: var(--line); }
@@ -374,7 +372,18 @@ button:disabled { opacity: .45; cursor: not-allowed; }
   background: radial-gradient(circle at 35% 28%, color-mix(in srgb, var(--accent) 38%, var(--panel)), color-mix(in srgb, var(--accent) 12%, var(--panel)) 75%);
   border: 1.5px solid var(--accent); }
 .avatar.big { width: 64px; height: 64px; font-size: 34px; border-width: 2px; box-shadow: 0 0 24px color-mix(in srgb, var(--accent) 30%, transparent); }
-#account-btn { display: flex; align-items: center; gap: 8px; padding: 4px 8px; overflow: hidden; white-space: nowrap; }
+#me { position: relative; }
+#account-btn { display: flex; align-items: center; gap: 8px; width: 100%; padding: 4px 8px; background: transparent; color: var(--fg-soft); text-align: left; white-space: nowrap; }
+#account-btn:hover, #account-btn[aria-expanded=true] { background: var(--hover); color: var(--fg); }
+#account-btn::after { content: "▴"; color: var(--muted); }
+#me-label { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
+.me-name { overflow: hidden; text-overflow: ellipsis; }
+#me-menu { position: absolute; left: 0; right: 0; bottom: calc(100% + 3px); z-index: 30; display: flex; flex-direction: column; gap: 2px; padding: 5px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 28px rgba(0, 0, 0, .45); animation: rise .14s ease-out; }
+#me-menu[hidden], #me-menu [hidden] { display: none; }
+#me-menu button { display: flex; align-items: center; gap: 8px; padding: 7px 10px; background: transparent; color: var(--fg-soft); text-align: left; }
+#me-menu button:hover, #me-menu button:focus { background: var(--hover); color: var(--fg); }
+#me-menu .key { margin-left: auto; }
 .acc-me { display: flex; align-items: center; gap: 14px; }
 .acc-me > div { display: flex; flex-direction: column; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
 .acc-me b { font-size: 17px; }
@@ -454,8 +463,7 @@ button.danger { background: color-mix(in srgb, var(--red) 25%, var(--line)); }
 #herdbar button { padding: 2px 9px; font-size: 12px; background: transparent; color: var(--muted); border: 1px solid var(--line); white-space: nowrap; }
 #herdbar button:hover { color: var(--fg); background: var(--hover); }
 #herd-open { color: var(--blue) !important; }
-#newproj-btn, #account-btn { width: 100%; text-align: left; background: transparent; color: var(--muted); }
-#newproj-btn:hover, #account-btn:hover { background: var(--hover); color: var(--fg); }
+#newproj-btn { width: 100%; padding: 8px 12px; }
 .checks { display: flex; flex-direction: column; }
 .np-box { width: 440px; }
 .np-types { display: flex; gap: 20px; }
@@ -590,14 +598,12 @@ button:active:not(:disabled) { transform: scale(.97); }
 .range output { width: 40px; }
 
 /* ---------- Friends ---------- */
-#friends-btn { display: flex; align-items: center; gap: 8px; width: 100%; padding: 5px 12px; background: transparent; color: var(--muted); text-align: left; }
-#friends-btn:hover { background: var(--hover); color: var(--fg); }
 .fr-count { margin-left: auto; min-width: 18px; padding: 1px 5px; font-size: 11px; font-weight: 700; text-align: center; border-radius: 9px; background: var(--accent); color: var(--on-accent); }
 #friends { position: fixed; left: 12px; bottom: 12px; z-index: 40; display: flex; flex-direction: column; width: 350px; height: min(540px, calc(100vh - 24px)); max-width: calc(100vw - 24px);
   background: var(--panel); border: 1px solid var(--accent); border-radius: 10px; box-shadow: 0 12px 40px rgba(0, 0, 0, .5); overflow: hidden; }
 #friends[hidden], #friends [hidden] { display: none; }
 .fr-head { display: flex; align-items: center; gap: 4px; padding: 8px; border-bottom: 1px solid var(--line); }
-.fr-head b { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding-left: 6px; overflow: hidden; }
+.fr-head b { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 3px 0 3px 6px; overflow: hidden; }
 .fr-head button { border: 0; padding: 4px 8px; color: var(--muted); }
 #fr-add { padding: 10px; }
 #fr-add .error { margin-top: 6px; }
@@ -610,6 +616,19 @@ button.fr-row:hover { background: var(--hover); }
 .fr-row > button { padding: 3px 9px; }
 .fr-who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .fr-who > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* the green dot */
+.avatar.online { position: relative; }
+.avatar.online::after { content: ""; position: absolute; right: -3px; bottom: -3px; width: 10px; height: 10px; border-radius: 50%; background: var(--green); border: 2px solid var(--panel); }
+.fr-top { display: flex; align-items: baseline; gap: 8px; }
+.fr-top b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.fr-when { flex-shrink: 0; font-size: 11px; font-weight: 400; color: var(--muted); }
+.avatar.online ~ .fr-when, .avatar.online ~ .fr-who small.fr-when { color: var(--green); }
+#msg-toast { width: 320px; max-width: calc(100vw - 32px); padding: 6px; gap: 4px; }
+#msg-toast:has(~ #update-toast:not([hidden])) { bottom: 90px; }
+#msg-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 7px 8px; background: transparent; text-align: left; }
+#msg-open:hover { background: var(--hover); }
+#msg-close { border: 0; padding: 4px 8px; color: var(--muted); }
+.fr-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fr-who small { color: var(--muted); font-size: 11.5px; }
 .fr-empty { padding: 20px 16px; text-align: center; line-height: 1.5; font-size: 13px; }
 .fr-note { display: flex; flex-direction: column; gap: 8px; margin: 4px 4px 8px; padding: 10px; font-size: 12px; line-height: 1.45; border: 1px solid var(--accent); border-radius: 6px; }
