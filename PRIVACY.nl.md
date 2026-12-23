@@ -10,7 +10,7 @@ fAIerball is gemaakt door MK Developers uit Groningen. Wij zijn verantwoordelijk
 
 | Wat | Waarvoor | Hoe lang |
 |---|---|---|
-| Gebruikersnaam en personage | je account; zichtbaar voor vrienden en voor wie je een verzoek stuurt | tot je je account verwijdert |
+| Gebruikersnaam en figuur | je account; zichtbaar voor vrienden en voor wie je een verzoek stuurt | tot je je account verwijdert |
 | E-mailadres | inloggen, en codes om je adres te bevestigen of je wachtwoord te herstellen; anderen zien het nooit | tot je je account verwijdert |
 | Wachtwoord | inloggen; alleen als hash, dus wij kennen het niet | tot je je account verwijdert |
 | Waar je bent ingelogd: een inlogsleutel, een publieke versleutelingssleutel en wanneer die voor het laatst is gebruikt | ingelogd blijven, en berichten voor dat apparaat versleutelen | tot je uitlogt, uiterlijk na een jaar |
