@@ -240,17 +240,41 @@
       <form id="acc-register" class="modal-body" autocomplete="off">
         <div><label>Your character</label><div class="acc-icons" role="radiogroup"></div><div class="error" data-for="icon"></div></div>
         <label>Username<input name="username" maxlength="20" required spellcheck="false" /><div class="error" data-for="username"></div><small>Capitals are fine. You can't change it later.</small></label>
-        <label>Email address<input name="email" type="email" maxlength="254" required spellcheck="false" /><div class="error" data-for="email"></div><small>Check it carefully: you can't change it later.</small></label>
+        <label>Email address<input name="email" type="email" maxlength="254" required spellcheck="false" /><div class="error" data-for="email"></div><small>We send a code to it. You can't change it later.</small></label>
         <label>Password<input name="password" type="password" required /><div class="error" data-for="password"></div><small>At least 8 characters.</small></label>
         <label>Password again<input name="again" type="password" required /><div class="error" data-for="again"></div></label>
         <div class="error" data-for="form"></div>
         <button type="submit" class="primary">Create account</button>
+      </form>
+      <form id="acc-code" class="modal-body" autocomplete="off" hidden>
+        <p class="acc-sent"></p>
+        <label>Code from the email<input name="code" class="acc-digits" inputmode="numeric" autocomplete="one-time-code" maxlength="9" required spellcheck="false" /><div class="error" data-for="code"></div></label>
+        <div class="error" data-for="form"></div>
+        <button type="submit" class="primary">Confirm</button>
+        <div class="acc-links"><button type="button" class="linkbtn" data-go="register">← Back</button><button type="button" class="linkbtn" data-resend>Send a new code</button></div>
       </form>
       <form id="acc-login" class="modal-body" autocomplete="off" hidden>
         <label>Username or email address<input name="login" maxlength="254" required spellcheck="false" /><div class="error" data-for="login"></div></label>
         <label>Password<input name="password" type="password" required /><div class="error" data-for="password"></div></label>
         <div class="error" data-for="form"></div>
         <button type="submit" class="primary">Log in</button>
+        <div class="acc-links"><button type="button" class="linkbtn" data-go="forgot">Forgot your password?</button></div>
+      </form>
+      <form id="acc-forgot" class="modal-body" autocomplete="off" hidden>
+        <p class="muted">Enter the email address of your account. We send you a code to choose a new password.</p>
+        <label>Email address<input name="email" type="email" maxlength="254" required spellcheck="false" /><div class="error" data-for="email"></div></label>
+        <div class="error" data-for="form"></div>
+        <button type="submit" class="primary">Send code</button>
+        <div class="acc-links"><button type="button" class="linkbtn" data-go="login">← Back</button></div>
+      </form>
+      <form id="acc-reset" class="modal-body" autocomplete="off" hidden>
+        <p class="acc-sent"></p>
+        <label>Code from the email<input name="code" class="acc-digits" inputmode="numeric" autocomplete="one-time-code" maxlength="9" required spellcheck="false" /><div class="error" data-for="code"></div></label>
+        <label>New password<input name="password" type="password" required /><div class="error" data-for="password"></div><small>At least 8 characters.</small></label>
+        <label>New password again<input name="again" type="password" required /><div class="error" data-for="again"></div></label>
+        <div class="error" data-for="form"></div>
+        <button type="submit" class="primary">Save and log in</button>
+        <div class="acc-links"><button type="button" class="linkbtn" data-go="forgot">← Back</button><button type="button" class="linkbtn" data-resend>Send a new code</button></div>
       </form>
       <div id="acc-manage" class="modal-body" hidden>
         <form id="acc-profile" autocomplete="off">

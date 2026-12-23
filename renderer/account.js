@@ -3,9 +3,11 @@
 (() => {
   const el = $('#account');
   const btn = $('#account-btn');
-  const forms = { register: $('#acc-register'), login: $('#acc-login'), profile: $('#acc-profile'), password: $('#acc-password'), remove: $('#acc-remove') };
+  const forms = { register: $('#acc-register'), code: $('#acc-code'), login: $('#acc-login'), forgot: $('#acc-forgot'), reset: $('#acc-reset'), profile: $('#acc-profile'), password: $('#acc-password'), remove: $('#acc-remove') };
   let st = { enabled: false, account: null, icons: {} };
-  let mode = 'register'; // when logged out
+  const OUT = ['register', 'code', 'login', 'forgot', 'reset']; // the screens when logged out
+  const TAB = { register: 'register', code: 'register', login: 'login', forgot: 'login', reset: 'login' };
+  let mode = 'register';
   let passGate = null; // set while the app is locked
   let gate = null; // the promise that goes with it
   let back = 'tree';
@@ -22,9 +24,8 @@
     btn.replaceChildren(face, a ? a.username : tr('Create an account'));
     $('#acc-title').textContent = a ? tr('Your account') : tr('Join fAIerball');
     $('#acc-tabs').hidden = !!a;
-    $('#acc-tabs').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.mode === mode));
-    forms.register.hidden = !!a || mode !== 'register';
-    forms.login.hidden = !!a || mode !== 'login';
+    $('#acc-tabs').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.mode === TAB[mode]));
+    OUT.forEach((m) => { forms[m].hidden = !!a || mode !== m; });
     $('#acc-manage').hidden = !a;
     $('#acc-close').hidden = !!passGate;
     el.classList.toggle('welcome-bg', !!passGate);
@@ -66,13 +67,14 @@
       if (spot && !spot.closest('[hidden]')) spot.textContent = msg; else rest.push(msg);
     }
     if (r.reason === 'offline') rest.push(tr('The fAIerball server can\'t be reached. Try again later.'));
-    if (r.reason === 'busy') rest.push(tr('Too many attempts. Wait a minute and try again.'));
+    if (r.reason === 'busy') rest.push(tr('Too many attempts. Wait a while and try again.'));
     if (r.reason === 'loggedout') rest.push(tr('You have been logged out. Log in again.'));
     f.querySelector('.error[data-for="form"]').textContent = rest.join(' ');
   }
 
-  /** Send a form; `then` runs when it worked. */
-  function onSubmit(f, action, then, check) {
+  const read = (...fs) => Object.assign({}, ...fs.map((f) => Object.fromEntries(new FormData(f))));
+  /** Send a form; `then` runs when it worked. `data`: what to send, normally the form itself. */
+  function onSubmit(f, action, then, check, data = () => read(f)) {
     f.addEventListener('submit', async (e) => {
       e.preventDefault();
       if (working) return;
@@ -82,24 +84,43 @@
       const submit = f.querySelector('[type=submit]');
       submit.disabled = true;
       try {
-        const r = await api.account(action, Object.fromEntries(new FormData(f)));
+        const r = await api.account(action, data());
         st = r;
         draw();
         // Our server being down must not lock anyone out of the app
         if (passGate && r.reason === 'offline') $('#acc-later').hidden = false;
         if (r.reason === 'loggedout') { mode = 'login'; lock(); showErrors(forms.login, r); return; }
         showErrors(f, r);
-        if (r.ok) { f.querySelectorAll('[type=password]').forEach((x) => { x.value = ''; }); then(); }
+        if (r.ok) then();
+        // Shouldn't happen, but if the first step has a problem after all: show it there
+        else if (f === forms.code && !r.errors.code && r.reason === 'invalid') { go('register'); showErrors(forms.register, r); }
       } finally { working = false; submit.disabled = false; }
     });
   }
 
   const same = (f) => () => (f.elements.password.value === f.elements.again.value ? null : { again: tr('The passwords are not the same.') });
-  const welcome = () => { const name = st.account.username; close(true); flash(tr('Welcome, {name}! 🔥', { name })); };
-  onSubmit(forms.register, 'register', welcome, same(forms.register));
+  const wipe = () => Object.values(forms).forEach((f) => f.querySelectorAll('[type=password], [name=code]').forEach((x) => { x.value = ''; }));
+  /** Another screen, with the cursor in the first field. */
+  function go(to) {
+    mode = to;
+    showErrors(forms[to], { ok: true });
+    draw();
+    forms[to].querySelector('input:not([type=radio])').focus();
+  }
+  /** A code is on its way to the address in form `from`. */
+  function sent(from, to) {
+    forms[to].querySelector('.acc-sent').textContent = tr('We sent a code to {email}. Nothing there? Look in your spam folder too.', { email: from.elements.email.value.trim() });
+    forms[to].elements.code.value = '';
+    go(to);
+  }
+  const welcome = () => { const name = st.account.username; mode = 'login'; close(true); flash(tr('Welcome, {name}! 🔥', { name })); };
+  onSubmit(forms.register, 'registerCode', () => sent(forms.register, 'code'), same(forms.register));
+  onSubmit(forms.code, 'register', welcome, null, () => read(forms.register, forms.code));
+  onSubmit(forms.forgot, 'resetCode', () => sent(forms.forgot, 'reset'));
+  onSubmit(forms.reset, 'reset', welcome, same(forms.reset), () => read(forms.forgot, forms.reset));
   onSubmit(forms.login, 'login', welcome);
   onSubmit(forms.profile, 'update', () => { fillProfile(); flash(tr('Account saved ✓')); });
-  onSubmit(forms.password, 'password', () => { $('#acc-pass').open = false; flash(tr('Password changed. Other devices have been logged out.')); }, same(forms.password));
+  onSubmit(forms.password, 'password', () => { wipe(); $('#acc-pass').open = false; flash(tr('Password changed. Other devices have been logged out.')); }, same(forms.password));
   onSubmit(forms.remove, 'remove', () => { mode = 'register'; close(true); lock(); flash(tr('Your account has been deleted.')); });
   forms.profile.addEventListener('input', showFace);
 
@@ -112,18 +133,22 @@
 
   function open() {
     back = focusSide;
-    Object.values(forms).forEach((f) => { showErrors(f, { ok: true }); f.querySelectorAll('[type=password]').forEach((x) => { x.value = ''; }); });
+    Object.values(forms).forEach((f) => showErrors(f, { ok: true }));
+    wipe();
+    if (mode === 'code') mode = 'register'; // the passwords are gone, so start over
+    if (mode === 'reset') mode = 'forgot';
     el.querySelectorAll('details').forEach((d) => { d.open = false; });
     $('#acc-later').hidden = true;
     if (st.account) fillProfile();
     draw();
     el.hidden = false;
-    (st.account ? forms.profile.querySelector('input:checked') || $('#acc-close') : mode === 'login' ? forms.login.elements.login : forms.register.elements.username).focus();
+    (st.account ? forms.profile.querySelector('input:checked') || $('#acc-close') : forms[mode].querySelector('input:not([type=radio])')).focus();
   }
   /** `done`: logged in, or allowed to go on without. While the app is locked you can't just close it. */
   function close(done = false) {
     if (passGate && !done) return;
     el.hidden = true;
+    wipe();
     const go = passGate;
     passGate = gate = null;
     draw();
@@ -140,9 +165,19 @@
   $('#acc-tabs').addEventListener('click', (e) => {
     const b = e.target.closest('[data-mode]');
     if (!b) return;
-    mode = b.dataset.mode;
-    draw();
-    forms[mode].querySelector('input:not([type=radio])').focus();
+    go(b.dataset.mode);
+  });
+  el.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-go], [data-resend]');
+    if (!b || working) return;
+    if (b.dataset.go) { go(b.dataset.go); return; }
+    working = b.disabled = true;
+    try {
+      const [from, to, action] = mode === 'code' ? [forms.register, forms.code, 'registerCode'] : [forms.forgot, forms.reset, 'resetCode'];
+      const r = await api.account(action, read(from));
+      showErrors(to, r);
+      if (r.ok) flash(tr('A new code is on its way.'));
+    } finally { working = b.disabled = false; }
   });
   btn.addEventListener('click', open);
   $('#acc-close').addEventListener('click', () => close());

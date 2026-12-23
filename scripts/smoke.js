@@ -60,8 +60,12 @@ const server = require('http').createServer(async (req, res) => {
   for await (const c of req) body += c;
   const d = body ? JSON.parse(body) : {};
   const send = (status, data) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(status === 204 ? undefined : JSON.stringify(data)); };
+  if (req.url === '/v1/account/code') return d.username === 'taken' ? send(422, { errors: { username: ['Bezet: ' + req.headers['accept-language']] } }) : send(202, { sent: true });
+  if (req.url === '/v1/password/code') return send(202, { sent: true });
+  if (d.code && d.code !== '012345') return send(422, { errors: { code: ['Code fout'] } });
+  if (req.url === '/v1/password/reset') return d.email === 'a@b.nl' && d.password === 'nieuw12345' ? send(200, { token: 'fball_secret', account: member }) : send(422, { errors: { form: ['?'] } });
   if (req.url === '/v1/account' && req.method === 'POST') {
-    if (d.username === 'taken') return send(422, { errors: { username: ['Bezet: ' + req.headers['accept-language']] } });
+    if (!d.code || !d.password) return send(422, { errors: { form: ['incomplete'] } });
     member = { username: d.username, email: d.email, icon: d.icon };
     return send(201, { token: 'fball_secret', account: member });
   }
@@ -140,6 +144,13 @@ const answers = async (what, n) => {
     await shot();
     fs.copyFileSync(path.join(repo, 'dist', 'smoke.png'), path.join(repo, 'dist', 'smoke-register.png'));
     await fill('register', { ...newbie, username: 'Mees' });
+    await until('a code is asked for', () => js(`document.querySelector('#acc-code').getClientRects().length > 0 && document.querySelector('#acc-code .acc-sent').textContent.includes('a@b.nl') && document.activeElement.name === 'code'`));
+    await sleep(300);
+    await shot();
+    fs.copyFileSync(path.join(repo, 'dist', 'smoke.png'), path.join(repo, 'dist', 'smoke-code.png'));
+    await fill('code', { code: '999999' });
+    await until('a wrong code is refused', () => js(`document.querySelector('#acc-code [data-for=code]').textContent === 'Code fout'`));
+    await fill('code', { code: '012 345' });
     await until('registered', () => js(`!document.querySelector('#app').inert && document.querySelector('#account').hidden && document.querySelector('#account-btn').textContent === '🍟Mees'`));
     if ((await js(`api.account('state').then(JSON.stringify)`)).includes('fball_')) throw new Error('the page can see the token');
     if (fs.readFileSync(path.join(profile, 'account'), 'utf8').includes('fball_') || Buffer.from(fs.readFileSync(path.join(profile, 'account'), 'utf8'), 'base64').includes('fball_')) throw new Error('the token is readable on disk');
@@ -159,6 +170,18 @@ const answers = async (what, n) => {
     await js(`document.querySelector('#acc-logout').click()`);
     await until('logging out locks the app again', async () => (await shown('#acc-login')) && !(await shown('#acc-close')) && (await js(`document.querySelector('#app').inert && tabs.length === 1`)));
     if (fs.existsSync(path.join(profile, 'account'))) throw new Error('the token is still there after logging out');
+    await js(`document.querySelector('#acc-login [data-go=forgot]').click()`);
+    await fill('forgot', { email: 'a@b.nl' });
+    await until('forgot your password: a code', () => shown('#acc-reset'));
+    await sleep(300);
+    await shot();
+    fs.copyFileSync(path.join(repo, 'dist', 'smoke.png'), path.join(repo, 'dist', 'smoke-reset.png'));
+    await fill('reset', { code: '012345', password: 'nieuw12345', again: 'nieuw12345' });
+    await until('and you are in with a new password', () => js(`!document.querySelector('#app').inert && document.querySelector('#account-btn').textContent === '🦉Mees'`));
+    if (await js(`[...document.querySelectorAll('#account [type=password], #account [name=code]')].some((x) => x.value)`)) throw new Error('passwords stay in the page');
+    await js(`document.querySelector('#account-btn').click()`);
+    await js(`document.querySelector('#acc-logout').click()`);
+    await until('locked again', () => shown('#acc-login'));
     server.closeAllConnections();
     await new Promise((r) => server.close(r));
     await fill('login', { login: 'mees', password: 'geheim123' });

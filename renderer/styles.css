@@ -382,7 +382,9 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 #acc-profile, #acc-manage details form { display: flex; flex-direction: column; gap: 14px; }
 #acc-manage details form { padding-top: 12px; }
 #acc-manage summary { cursor: pointer; color: var(--fg-soft); }
-#acc-manage p { margin: 0; line-height: 1.5; }
+#acc-manage p, .acc p { margin: 0; line-height: 1.5; }
+.acc-links { display: flex; justify-content: space-between; font-size: 12px; }
+.modal-body input.acc-digits { font-size: 24px; letter-spacing: 6px; text-align: center; }
 .acc-icons { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; margin-top: 6px; }
 .modal-body .acc-icons label { display: block; cursor: pointer; }
 .modal-body .acc-icons input { position: absolute; width: 1px; height: 1px; padding: 0; opacity: 0; }

@@ -209,7 +209,7 @@ ipcMain.handle('setup:ghLogin', async () => {
 });
 
 // ---------- Account ----------
-const ACCOUNT_ACTIONS = ['state', 'refresh', 'register', 'login', 'logout', 'update', 'password', 'remove'];
+const ACCOUNT_ACTIONS = ['state', 'refresh', 'registerCode', 'register', 'resetCode', 'reset', 'login', 'logout', 'update', 'password', 'remove'];
 ipcMain.handle('account', (_e, action, data) => {
   if (!ACCOUNT_ACTIONS.includes(action)) throw new Error('Unknown action');
   return account[action](data || {});
