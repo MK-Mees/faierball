@@ -13,7 +13,6 @@
     <aside id="sidebar" class="panel" tabindex="-1">
       <div class="panel-head">
         <img class="logo" src="../build/icon-64.png" alt="" /> <span class="brand">f<b>AI</b>erball</span> <span class="key">F1</span>
-        <span id="root-path" class="muted"></span>
       </div>
       <div id="tree" tabindex="0"></div>
       <div class="side-foot">
@@ -24,9 +23,10 @@
     <div id="splitter"></div>
     <main id="main" class="panel">
       <div id="projbar">
+        <button id="tree-toggle" class="bar-toggle" title="Show/hide projects (F1)">◧ Projects</button>
         <span class="key">F2</span>
         <div id="projtabs"></div>
-        <button id="iss-toggle" title="Show/hide panel (F3)">◧ Issues &amp; changes</button>
+        <button id="iss-toggle" class="bar-toggle" title="Show/hide panel (F3)">◧ Issues &amp; changes</button>
       </div>
       <div id="tabs" hidden>
         <div id="subtabs"></div>
@@ -115,6 +115,8 @@
         </div>
         <div class="checks">
           <label class="check"><input name="notify" type="checkbox" /> Windows notification when Claude is done or waiting for you</label>
+          <label class="check"><input name="aboutApp" type="checkbox" /> Tell Claude about fAIerball, so it can point you to the right button</label>
+          <label class="check"><input name="confirmLinks" type="checkbox" /> Ask before opening a link from a chat or terminal</label>
           <label class="check"><input name="restore" type="checkbox" /> Continue where you left off on startup</label>
           <label class="check">
             <input name="splash" type="checkbox" /> Show startup animation 🔥
@@ -160,7 +162,7 @@
           <span><kbd>O</kbd> pick up issue with Claude</span><span><kbd>G</kbd> open on GitHub</span>
           <span><kbd>Ctrl+P</kbd> find project</span><span><kbd>Ctrl+Shift+N</kbd> new project</span>
           <span><kbd>Ctrl+\</kbd> tabs side by side</span><span><kbd>F2</kbd> again: other half</span>
-          <span><kbd>M</kbd> merge pull request</span><span></span>
+          <span><kbd>M</kbd> merge pull request</span><span><kbd>P</kbd> pull (in Changes)</span>
           <span><kbd>/</kbd> search issues</span><span><kbd>Esc</kbd> back to list</span>
         </div>
       </div>
@@ -213,12 +215,16 @@
     <div class="modal ask-box">
       <div class="modal-body"><b id="ask-title"></b><div id="ask-body" class="muted"></div></div>
       <div class="modal-foot">
+        <button type="button" class="ghost" id="ask-settings" hidden>⚙ Settings</button>
         <span class="spacer"></span>
         <button type="button" class="ghost" id="ask-cancel">Cancel</button>
         <button type="button" class="primary" id="ask-ok"></button>
       </div>
     </div>
   </div>
+
+  <!-- Short messages -->
+  <div id="flash" role="status" hidden></div>
 
   <!-- Update available -->
   <div id="update-toast" class="toast" hidden>

@@ -224,6 +224,7 @@
     const pr = st.detail;
     if (!d?.open || m.busy || m.number !== pr?.number || mergeBlock(d)) return;
     const full = st.repo.full;
+    const project = st.project;
     const my = seq;
     const opts = { method: mergeMethod(d), sha: d.sha, deleteBranch: mergeDelete(d) };
     const body = [
@@ -241,6 +242,7 @@
     try {
       const { warning } = await api.ghMerge(full, pr.number, opts);
       flash(warning || tr('Pull request #{number} has been merged 🎉', { number: pr.number }));
+      api.gitFetch(project).then(() => window.changesPanel.refresh(), () => {}); // so "to pull" is right
     } catch (e) { error = clean(e); }
     m.busy = false;
     if (my !== seq) return; // another project by now

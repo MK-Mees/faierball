@@ -16,11 +16,24 @@ const bin = path.join(tmp, 'bin');
 for (const d of [path.join(project, 'src'), profile, bin]) fs.mkdirSync(d, { recursive: true });
 fs.writeFileSync(path.join(project, '.env'), 'SMOKE=1\n');
 fs.writeFileSync(path.join(project, 'src', 'a.txt'), 'hello\n');
+const git = (dir, ...args) => execFileSync('git', ['-C', dir, '-c', 'user.name=smoke', '-c', 'user.email=smoke@localhost', '-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false', ...args]);
 execFileSync('git', ['init', '-q', project]);
+// A project with a remote that a colleague pushes to
+const remote = path.join(tmp, 'remote.git');
+const mine = path.join(root, 'shared');
+const theirs = path.join(tmp, 'colleague');
+execFileSync('git', ['init', '-q', '--bare', '-b', 'main', remote]);
+const push = (text) => { fs.writeFileSync(path.join(theirs, 'a.txt'), text); git(theirs, 'add', '.'); git(theirs, 'commit', '-qm', 'work'); git(theirs, 'push', '-q', 'origin', 'HEAD:main'); };
+execFileSync('git', ['clone', '-q', remote, theirs], { stdio: 'ignore' });
+push('1\n');
+execFileSync('git', ['clone', '-q', remote, mine]);
 
 // The fake claude reports "busy" through the hook in its settings file, like the real one, and then keeps running.
 fs.writeFileSync(path.join(bin, 'fake.js'), `
 const fs = require('fs');
+if (process.argv.includes('--version')) { console.log('2.1.357 (Claude Code)'); process.exit(); }
+const about = process.argv.indexOf('--append-system-prompt-file') + 1;
+if (about && fs.readFileSync(process.argv[about], 'utf8').includes('Oppakken met Claude')) console.log('KNOWS' + '-APP');
 const file = process.argv[process.argv.indexOf('--settings') + 1];
 const url = JSON.parse(fs.readFileSync(file, 'utf8')).hooks.Stop[0].hooks[0].url;
 fetch(url, { method: 'POST', body: JSON.stringify({ hook_event_name: 'UserPromptSubmit' }) }).then(() => console.log('FAKE' + '-READY'));
@@ -82,9 +95,10 @@ const answers = async (what, n) => {
   let failed = false;
   try {
     await connect();
-    await until('project tree is filled', () => js(`rootNodes.length === 1 && rootNodes[0].name === 'demo'`));
+    await until('project tree is filled', () => js(`rootNodes.length === 2 && rootNodes[0].name === 'demo'`));
     await js('void openProject(rootNodes[0].path)');
     await until('claude starts with our settings file', async () => (await js(SCREEN)).includes('FAKE-READY'));
+    await until('claude is told about the app', async () => (await js(SCREEN)).includes('KNOWS-APP'));
     await until('live status arrives', () => js(`activeTab.status === 'busy'`));
     await shot();
     await js(`api.ptyWrite(activeTab.id, '\\x03')`);
@@ -95,9 +109,57 @@ const answers = async (what, n) => {
     await until('second tab', () => js(`activeTab.command === ''`));
     await answers('plain terminal works', 70);
     await js('toggle(rootNodes[0], true)');
+    // links
+    const link = () => js(`void activeTab.term.options.linkHandler.activate(null, 'https://example.com/a?b=1')`);
+    await js(`window.open = (u) => { window.opened = u; }`);
+    await link();
+    await until('a link asks first', () => js(`!askEl.hidden && !window.opened && document.querySelector('#ask-body').textContent === 'https://example.com/a?b=1'`));
+    await sleep(400);
+    await shot();
+    fs.copyFileSync(path.join(repo, 'dist', 'smoke.png'), path.join(repo, 'dist', 'smoke-link.png'));
+    await js(`document.querySelector('#ask-ok').click()`);
+    await until('and then opens', () => js(`askEl.hidden && window.opened === 'https://example.com/a?b=1'`));
+    await js('window.opened = null');
+    await link();
+    await js(`document.querySelector('#ask-settings').click()`);
+    await until('its settings button goes to the setting', () => js(`settingsOpen() && document.activeElement === form.confirmLinks && form.confirmLinks.checked`));
+    await js('form.confirmLinks.checked = false; form.requestSubmit()');
+    await until('the setting is saved', () => js('!settingsOpen() && SETTINGS.confirmLinks === false'));
+    await link();
+    await until('links now open right away', () => js(`askEl.hidden && window.opened === 'https://example.com/a?b=1'`));
     await js('openEnv(rootNodes[0].children[0])');
     await until('.env opens from a subfolder', () => js(`activeTab.kind === 'file' && activeTab.title === '.env' && activeTab.textarea.value.includes('SMOKE')`));
     await until('git changes', async () => (await js('api.gitStatus(rootNodes[0].path)')).files.length === 2);
+    await js(`document.querySelector('#tree-toggle').click()`);
+    await until('projects can be hidden', () => js(`sidebar.hidden && splitter.hidden && focusSide === 'term' && localStorage.getItem('treeOpen') === '0'`));
+    await js(`flash('hello')`);
+    await until('messages stay visible', () => js(`document.querySelector('#flash').getClientRects().length > 0`));
+    await js(`runShortcut('focus-tree')`);
+    await until('F1 brings them back', () => js(`!sidebar.hidden && document.activeElement === treeEl`));
+    await js(`(async () => { showTree(false); for (const t of [...tabs]) await closeTab(t); })()`);
+    await until('closing the last tab shows them', () => js(`!tabs.length && !sidebar.hidden && document.activeElement === treeEl`));
+    // pulling
+    push('2\n');
+    await js(`select(visible.findIndex((n) => n.name === 'shared'))`);
+    await until('panel follows the project', () => js(`issuesPanel.project()?.endsWith('shared')`));
+    await js(`issuesPanel.switchKind('changes')`);
+    const flashes = (text) => async () => (await js(`document.querySelector('#flash').textContent`)).includes(text);
+    const pull = async () => { await until('pull button', () => js(`document.querySelector('#chg-head [data-act=pull]')?.disabled === false`)); await js(`document.querySelector('#chg-head [data-act=pull]').click()`); };
+    await pull();
+    await until('pull gets the new commit', flashes('1 nieuwe commit'));
+    if (!/^2/.test(fs.readFileSync(path.join(mine, 'a.txt'), 'utf8'))) throw new Error('file was not updated');
+    await pull();
+    await until('nothing new', flashes('Al helemaal bij'));
+    push('3\n');
+    fs.writeFileSync(path.join(mine, 'a.txt'), 'my work\n');
+    await pull();
+    await until('uncommitted work is kept', flashes('lokale wijzigingen'));
+    if (fs.readFileSync(path.join(mine, 'a.txt'), 'utf8') !== 'my work\n') throw new Error('local work was changed');
+    git(mine, 'commit', '-qam', 'mine');
+    await pull();
+    await until('diverged is refused', flashes('allebei nieuwe commits'));
+    await until('shows what is left to pull', () => js(`/nog te pullen: 1/.test(document.querySelector('#chg-head').innerText)`));
+    await shot();
     if (isMac) await until('labels use Mac keys', () => js(`document.querySelector('#settings-btn').title.includes('⌘,')`));
     if (isMac) await until('claude is found on the PATH', async () => (await js('api.setupCheck()')).claude.ok);
     console.log('\nAll good.');

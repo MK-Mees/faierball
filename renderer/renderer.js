@@ -32,12 +32,13 @@ function fadeIn(el, from = 'translateY(-4px)') {
 
 const askEl = $('#ask');
 let askDone = null; // answers the open question
-/** In-app confirm(): resolves to true or false. */
-function ask({ title, body = '', ok }) {
+/** In-app confirm(): resolves to true or false, or to 'settings' with the `settings` button. `body`: text or an element. */
+function ask({ title, body = '', ok, settings = false }) {
   askDone?.(false);
   const prev = document.activeElement;
   $('#ask-title').textContent = title;
-  $('#ask-body').textContent = body;
+  $('#ask-body').replaceChildren(body);
+  $('#ask-settings').hidden = !settings;
   $('#ask-ok').textContent = ok;
   askEl.hidden = false;
   $('#ask-ok').focus();
@@ -52,15 +53,37 @@ function ask({ title, body = '', ok }) {
 }
 $('#ask-ok').addEventListener('click', () => askDone?.(true));
 $('#ask-cancel').addEventListener('click', () => askDone?.(false));
+$('#ask-settings').addEventListener('click', () => askDone?.('settings'));
 askEl.addEventListener('mousedown', (e) => { if (e.target === askEl) askDone?.(false); });
 window.addEventListener('keydown', (e) => {
   if (!askDone) return;
   if (e.key === 'Escape') askDone(false);
-  else if (e.key === 'Tab') (document.activeElement === $('#ask-ok') ? $('#ask-cancel') : $('#ask-ok')).focus();
-  else return;
+  else if (e.key === 'Tab') {
+    const btns = [...askEl.querySelectorAll('button:not([hidden])')];
+    btns[(Math.max(0, btns.indexOf(document.activeElement)) + (e.shiftKey ? -1 : 1) + btns.length) % btns.length].focus();
+  } else return;
   e.preventDefault();
   e.stopImmediatePropagation();
 }, true);
+
+/** A link clicked in a chat or terminal. Its text can differ from where it goes, so show the real address, with the site in bold. */
+async function openLink(uri) {
+  let url;
+  try { url = new URL(uri); } catch { return; }
+  if (!/^https?:$/.test(url.protocol)) return;
+  if (SETTINGS.confirmLinks !== false) {
+    const body = document.createElement('div');
+    body.className = 'ask-link';
+    const host = document.createElement('b');
+    host.textContent = url.host;
+    url.username = url.password = ''; // only there to make an address look like another site
+    body.append(url.protocol + '//', host, url.href.slice(url.origin.length));
+    const answer = await ask({ title: tr('Open this link?'), body, ok: tr('Open link'), settings: true });
+    if (answer === 'settings') return openSettings('confirmLinks');
+    if (!answer) return;
+  }
+  window.open(url.href);
+}
 
 // ---------------- Tree ----------------
 function makeNode(e, depth) {
@@ -507,7 +530,7 @@ async function closeTab(t, { skipConfirm = false } = {}) {
   } else if (partner) layoutViews();
   renderBars();
   renderTree();
-  if (!tabs.length) setFocus('tree');
+  if (!tabs.length) { showTree(true, false); setFocus('tree'); } // you need it to pick the next project
   saveSession();
 }
 
@@ -577,10 +600,11 @@ async function openTerminal(cwd, command, opts = {}) {
     fontFamily: '"Cascadia Mono", "Cascadia Code", Consolas, Menlo, monospace',
     fontSize: SETTINGS.fontSize || 13, lineHeight: 1.1, cursorBlink: true, scrollback: 10000, theme: termTheme(undefined, command === undefined),
     allowTransparency: command === undefined, allowProposedApi: true,
+    linkHandler: { activate: (_e, uri) => openLink(uri) }, // links with their own text; without this xterm asks with a system dialog
   });
   const fit = new FitAddon.FitAddon();
   term.loadAddon(fit);
-  term.loadAddon(new WebLinksAddon.WebLinksAddon((_e, uri) => window.open(uri)));
+  term.loadAddon(new WebLinksAddon.WebLinksAddon((_e, uri) => openLink(uri)));
   term.open(wrap);
   t.term = term; t.fit = fit;
   try { fit.fit(); } catch {}
@@ -766,6 +790,7 @@ async function openFile(file, focus = true) {
       ta.setRangeText('\t', ta.selectionStart, ta.selectionEnd, 'end');
       setMod(true);
     } else if (e.key === 'Escape') {
+      showTree(true);
       setFocus('tree');
     }
   });
@@ -781,6 +806,7 @@ function focusActive() {
 }
 
 function setFocus(side) {
+  if (side === 'tree' && sidebar.hidden && activeTab) side = 'term';
   if (side === 'term' && !activeTab) side = 'tree';
   focusSide = side;
   if (side === 'tree') treeEl.focus();
@@ -817,7 +843,7 @@ function runShortcut(action) {
     closeSettings(false);
   }
   switch (action) {
-    case 'focus-tree': setFocus('tree'); break;
+    case 'focus-tree': showTree(true); setFocus('tree'); break;
     case 'focus-term': { // F2 again = other half
       const s = curSplit();
       if (inTerm && s) activateTab(s.focus === 'left' ? s.right : s.left);
@@ -849,16 +875,28 @@ window.addEventListener('keyup', (e) => { if (e.key === 'Control') runShortcut('
 
 let flashTimer;
 function flash(msg) {
-  const el = $('#root-path');
+  const el = $('#flash');
   el.textContent = msg;
-  el.style.color = 'var(--accent)';
+  el.hidden = false;
   fadeIn(el, 'none');
   clearTimeout(flashTimer);
-  flashTimer = setTimeout(() => { el.textContent = ROOT; el.style.color = ''; }, 2500);
+  flashTimer = setTimeout(() => { el.hidden = true; }, 3500);
 }
 
-// ---------------- Sidebar resize ----------------
+// ---------------- Sidebar show/hide & resize ----------------
 const splitter = $('#splitter');
+const treeToggle = $('#tree-toggle');
+/** `remember`: also for the next start; not when the app itself opens it. */
+function showTree(v, remember = true) {
+  sidebar.hidden = splitter.hidden = !v;
+  treeToggle.classList.toggle('on', v);
+  if (remember) localStorage.setItem('treeOpen', v ? '1' : '0');
+}
+treeToggle.addEventListener('click', () => {
+  showTree(sidebar.hidden);
+  setFocus(sidebar.hidden ? 'term' : 'tree');
+});
+showTree(localStorage.getItem('treeOpen') !== '0', false);
 const savedW = +localStorage.getItem('sidebarW');
 if (savedW) sidebar.style.width = savedW + 'px';
 splitter.addEventListener('mousedown', (e) => {
@@ -902,6 +940,8 @@ function fillForm(s) {
   form.issuePrompt.value = s.issuePrompt || '';
   form.splash.checked = s.splash !== false;
   form.notify.checked = s.notify !== false;
+  form.aboutApp.checked = s.aboutApp !== false;
+  form.confirmLinks.checked = s.confirmLinks !== false;
   form.restore.checked = s.restore !== false;
   formTheme = { preset: s.theme?.preset || 'nacht', colors: resolveColors(s.theme) };
   if (!PRESETS[formTheme.preset]) formTheme.preset = 'nacht';
@@ -958,13 +998,15 @@ colorsEl.addEventListener('input', (e) => {
   applyTheme(formTheme);
 });
 
-async function openSettings() {
+/** `field`: the setting to go to. */
+async function openSettings(field = 'root') {
   focusBeforeSettings = focusSide;
   SETTINGS = await api.getSettings();
   fillForm(SETTINGS);
   settingsErr.textContent = '';
   settingsEl.hidden = false;
-  form.root.focus();
+  form[field].focus();
+  form[field].scrollIntoView({ block: 'center' });
 }
 
 function closeSettings(restoreFocus = true, revertTheme = true) {
@@ -1003,7 +1045,6 @@ async function applySettings(s, prev) {
   fitShown();
   if (!prev || prev.root !== s.root) {
     ROOT = s.root;
-    $('#root-path').textContent = ROOT;
     rootNodes = [];
     selIdx = 0;
     await loadChildren(null);
@@ -1013,7 +1054,7 @@ async function applySettings(s, prev) {
   }
 }
 
-$('#settings-btn').addEventListener('click', openSettings);
+$('#settings-btn').addEventListener('click', () => openSettings());
 settingsEl.addEventListener('mousedown', (e) => { if (e.target === settingsEl) closeSettings(); });
 form.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => closeSettings()));
 form.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); closeSettings(); } });
@@ -1036,6 +1077,8 @@ form.addEventListener('submit', async (e) => {
       splash: form.splash.checked,
       notify: form.notify.checked,
       restore: form.restore.checked,
+      aboutApp: form.aboutApp.checked,
+      confirmLinks: form.confirmLinks.checked,
       theme: { preset: formTheme.preset, custom: !!formTheme.custom, colors: formTheme.colors },
       background: formBg,
     });
@@ -1050,13 +1093,13 @@ form.addEventListener('submit', async (e) => {
 // ---------------- Init ----------------
 async function startWorkspace() {
   ROOT = await api.root();
-  $('#root-path').textContent = ROOT;
   rootNodes = [];
   selIdx = 0;
   await loadChildren(null);
   renderTree();
   setFocus('tree');
   await restoreSession();
+  if (!tabs.length) { showTree(true, false); setFocus('tree'); }
 }
 
 (async () => {

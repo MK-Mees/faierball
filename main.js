@@ -6,6 +6,7 @@ const os = require('os');
 const pty = require('node-pty');
 const { execFile } = require('child_process');
 const claudeHooks = require('./lib/claude-hooks');
+const about = require('./lib/about');
 const gitInfo = require('./lib/git');
 const projects = require('./lib/projects');
 const background = require('./lib/background');
@@ -32,6 +33,8 @@ const DEFAULTS = {
   notify: true, // notification when Claude is done or needs input
   restore: true, // reopen the tabs of last time and resume Claude
   background: background.normalize({}), // behind the Claude chats: spinning ball, own picture or none
+  aboutApp: true, // tell Claude about fAIerball (lib/about.js)
+  confirmLinks: true, // ask before opening a link from a chat or terminal
   splash: true, // play the fAIerball gif on startup
   theme: { preset: 'nacht', colors: {} }, // colors: overrides/resolved colors (see renderer/themes.js)
   issuePrompt: ISSUE_PROMPT.en,
@@ -149,6 +152,16 @@ async function refreshPath() {
   } catch {}
 }
 
+/** `claude --version`, remembered once known; '' when Claude is not there. */
+let claudeVersionSeen = null;
+function claudeVersion() {
+  claudeVersionSeen ||= (async () => {
+    const [cmd, args] = isMac ? ['claude', ['--version']] : ['powershell.exe', ['-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', 'claude --version']];
+    return (await run(cmd, args, { timeout: 20000 })).split('\n')[0];
+  })().catch(() => { claudeVersionSeen = null; return ''; });
+  return claudeVersionSeen;
+}
+
 ipcMain.handle('setup:check', async () => {
   await refreshPath();
   const out = { claude: { ok: false }, gh: { installed: false, authed: false } };
@@ -156,10 +169,7 @@ ipcMain.handle('setup:check', async () => {
     const src = isMac ? await which('claude') : await run('powershell.exe', ['-NoLogo', '-NoProfile', '-Command', '(Get-Command claude -ErrorAction Stop).Source']);
     if (!src) throw new Error('not found');
     out.claude = { ok: true, path: src };
-    try {
-      const [cmd, args] = isMac ? [src, ['--version']] : ['powershell.exe', ['-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', 'claude --version']];
-      out.claude.version = (await run(cmd, args, { timeout: 20000 })).split('\n')[0];
-    } catch {}
+    out.claude.version = await claudeVersion();
   } catch {}
   try {
     await run('gh', ['--version']);
@@ -203,6 +213,8 @@ ipcMain.handle('settings:set', async (_e, patch) => {
   if (patch.hideHeavy !== undefined) next.hideHeavy = !!patch.hideHeavy;
   if (patch.notify !== undefined) next.notify = !!patch.notify;
   if (patch.restore !== undefined) next.restore = !!patch.restore;
+  if (patch.aboutApp !== undefined) next.aboutApp = !!patch.aboutApp;
+  if (patch.confirmLinks !== undefined) next.confirmLinks = !!patch.confirmLinks;
   if (patch.splash !== undefined) next.splash = !!patch.splash;
   if (patch.theme && typeof patch.theme === 'object') {
     const colors = {};
@@ -295,6 +307,11 @@ ipcMain.handle('project:hasLaravel', () => projects.hasLaravel());
 ipcMain.handle('project:check', (_e, name) => projects.checkName(settings.root, name));
 ipcMain.handle('project:create', (_e, name, withGit) => projects.create(settings.root, name, withGit));
 ipcMain.handle('git:status', (_e, dir) => (inside(dir) ? gitInfo.status(dir) : { repo: false }));
+ipcMain.handle('git:fetch', (_e, dir) => (inside(dir) ? gitInfo.fetch(dir) : null));
+ipcMain.handle('git:pull', (_e, dir) => {
+  if (!inside(dir)) throw new Error(tr('Outside the projects folder'));
+  return gitInfo.pull(dir);
+});
 ipcMain.handle('git:diff', (_e, dir, file, old) => {
   if (!inside(dir)) throw new Error(tr('Outside the projects folder'));
   return gitInfo.diff(dir, file, old);
@@ -490,10 +507,14 @@ ipcMain.handle('clip:read', () => clipboard.readText());
 ipcMain.handle('clip:write', (_e, text) => clipboard.writeText(text));
 
 // ---------- PTY ----------
-ipcMain.handle('pty:create', (_e, { id, cwd, cols, rows, command, resume }) => {
+ipcMain.handle('pty:create', async (_e, { id, cwd, cols, rows, command, resume }) => {
   if (!inside(cwd)) throw new Error(tr('Outside the projects folder'));
+  // An older Claude would refuse to start with an option it doesn't know. Don't wait long for the answer.
+  const tell = command === undefined && settings.aboutApp
+    && about.supported(await Promise.race([claudeVersion(), new Promise((r) => setTimeout(r, 5000, ''))]));
+  if (!win) return false;
   const cmd = command === undefined
-    ? claudeHooks.decorate(id, settings.claudeCmd, canResume(cwd, resume) ? resume : null)
+    ? claudeHooks.decorate(id, settings.claudeCmd, canResume(cwd, resume) ? resume : null, tell ? about.text() : '')
     : command;
   const { file, args } = terminal(cmd);
   const p = pty.spawn(file, args, {
@@ -583,6 +604,7 @@ app.whenReady().then(async () => {
   await claudeHooks.start(app.getPath('userData'), onClaudeStatus);
   const splash = settings.splash !== false && !process.env.FAIERBALL_NO_SPLASH ? playSplash() : Promise.resolve();
   if (isMac) await refreshPath(); // before the first terminal or gh call
+  if (settings.aboutApp) claudeVersion(); // known by the time the first tab opens
   createWindow();
   const ready = new Promise((r) => win.once('ready-to-show', r));
   await Promise.all([splash, ready]);

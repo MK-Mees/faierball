@@ -40,7 +40,6 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg);
 .key { font: 600 10px Consolas, Menlo, monospace; background: var(--line); color: var(--accent);
   padding: 2px 5px; border-radius: 3px; }
 .muted { color: var(--muted); font-weight: 400; }
-#root-path { font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
 
 #tree { flex: 1; overflow: auto; outline: none; padding: 4px 0; font-family: "Cascadia Mono", Consolas, Menlo, monospace; font-size: 12.5px; }
 .row { display: flex; align-items: center; height: 22px; padding-right: 8px; cursor: pointer; white-space: nowrap; }
@@ -154,9 +153,10 @@ textarea.editor { flex: 1; resize: none; border: 0; outline: none; background: v
 #splitter2 { width: 4px; cursor: col-resize; background: var(--line); flex-shrink: 0; }
 #splitter2:hover, #splitter2.drag { background: var(--accent); }
 #issues { width: 380px; flex-shrink: 0; background: var(--side); outline: none; }
-#iss-toggle { margin-left: auto; align-self: center; margin-right: 8px; padding: 3px 10px; font-size: 12px;
+.bar-toggle { align-self: center; margin-right: 8px; padding: 3px 10px; font-size: 12px;
   background: transparent; color: var(--muted); border: 1px solid var(--line); flex-shrink: 0; }
-#iss-toggle.on { color: var(--fg); border-color: var(--sel-border); }
+#iss-toggle { margin-left: auto; }
+.bar-toggle.on { color: var(--fg); border-color: var(--sel-border); }
 .iss-repo { cursor: pointer; overflow: hidden; text-overflow: ellipsis; }
 .iss-repo:hover { color: var(--blue); }
 .live { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex-shrink: 0; }
@@ -340,6 +340,8 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .version { font-size: 11px; align-self: center; margin-right: 6px; }
 
 /* ---------- Update toast ---------- */
+#flash { position: fixed; left: 50%; bottom: 20px; translate: -50% 0; z-index: 60; max-width: min(640px, 90vw); padding: 8px 16px; font-size: 12.5px;
+  color: var(--fg); background: var(--panel); border: 1px solid var(--accent); border-radius: 8px; box-shadow: 0 6px 24px rgba(0, 0, 0, .4); pointer-events: none; }
 .toast { position: fixed; right: 16px; bottom: 16px; z-index: 40; display: flex; align-items: center; gap: 12px;
   background: var(--panel); border: 1px solid var(--accent); border-radius: 10px; padding: 10px 12px 10px 10px;
   box-shadow: 0 12px 40px rgba(0, 0, 0, .45); }
@@ -395,8 +397,10 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 #issues.changes #chg { display: flex; }
 #issues.changes .iss-filters, #issues.changes #iss-list, #issues.changes #iss-detail, #issues.changes #iss-status { display: none; }
 .iss-kinds button { white-space: nowrap; font-size: 12.5px; }
-#chg-head { padding: 8px 12px; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--line); }
+#chg-head { display: flex; align-items: center; gap: 8px; padding: 6px 12px; min-height: 36px; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--line); }
 #chg-head:empty { display: none; }
+#chg-head span { flex: 1; overflow-wrap: anywhere; }
+#chg-head button { font-size: 11.5px; padding: 3px 10px; flex-shrink: 0; }
 #chg-head b { color: var(--fg); }
 #chg-list, #chg-diff { flex: 1; overflow: auto; outline: none; min-height: 0; }
 .chg { display: flex; align-items: center; gap: 8px; padding: 5px 12px; cursor: pointer; border-left: 2px solid transparent; }
@@ -422,6 +426,9 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .ask-box b { font-size: 15px; overflow-wrap: anywhere; }
 #ask-body { white-space: pre-line; line-height: 1.5; }
 #ask-body:empty { display: none; }
+.ask-link { max-height: 140px; overflow: auto; padding: 8px 10px; font: 12.5px/1.5 "Cascadia Mono", Consolas, Menlo, monospace; overflow-wrap: anywhere;
+  background: var(--side); border: 1px solid var(--line); border-radius: 6px; }
+.ask-link b { font-size: inherit; color: var(--fg); }
 
 /* ---------- Motion ----------
    Short on purpose. Pop-ups also fade out: "display" waits for the transition (allow-discrete), so [hidden] keeps

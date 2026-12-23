@@ -43,6 +43,8 @@ contextBridge.exposeInMainWorld('api', {
   projectCheck: (name) => ipcRenderer.invoke('project:check', name),
   projectCreate: (name, git) => ipcRenderer.invoke('project:create', name, git),
   gitStatus: (dir) => ipcRenderer.invoke('git:status', dir),
+  gitFetch: (dir) => ipcRenderer.invoke('git:fetch', dir),
+  gitPull: (dir) => ipcRenderer.invoke('git:pull', dir),
   gitDiff: (dir, file, old) => ipcRenderer.invoke('git:diff', dir, file, old),
   onShortcut: (cb) => ipcRenderer.on('shortcut', (_e, action) => cb(action)),
 });

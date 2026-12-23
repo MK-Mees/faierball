@@ -1,4 +1,4 @@
-/* global api, $, tr, sep, openFile, setFocus */
+/* global api, $, tr, flash, sep, openFile, setFocus */
 // Changes panel: what is different from the last commit in the project in context.
 (() => {
   const POLL_MS = 4000;
@@ -18,6 +18,7 @@
   let openText = null;
   let busy = false;
   let again = false;
+  const pulling = new Set(); // projects
 
   async function refresh() {
     if (busy) { again = true; return; }
@@ -38,12 +39,12 @@
   }
 
   function render() {
-    const key = JSON.stringify([project, data]);
+    const key = JSON.stringify([project, data, pulling.has(project)]);
     if (key === shown) return;
     shown = key;
     const files = data?.files || [];
     cntEl.textContent = files.length || '';
-    headEl.innerHTML = data?.repo ? `Branch <b>${esc(data.branch)}</b>${data.sync ? ` · ${esc(data.sync.replace('ahead', tr('to push:')).replace('behind', tr('to pull:')))}` : ''}` : '';
+    headEl.innerHTML = data?.repo ? `<span>Branch <b>${esc(data.branch)}</b>${data.sync ? ` · ${esc(data.sync.replace('ahead', tr('to push:')).replace('behind', tr('to pull:')))}` : ''}</span>${data.upstream ? `<button data-act="pull" class="${/behind/.test(data.sync) ? 'primary' : ''}" title="${tr('Get the latest commits from GitHub')} (P)" ${pulling.has(project) ? 'disabled' : ''}>${pulling.has(project) ? tr('Pulling…') : '↓ Pull'}</button>` : ''}` : '';
     let msg = null;
     if (!project) msg = tr('Select a project to see its changes.');
     else if (!data) msg = tr('Loading…');
@@ -57,6 +58,20 @@
       return `<div class="chg ${i === sel ? 'sel' : ''}" data-i="${i}" title="${tr(KIND[f.kind])}: ${esc(f.path)}">
         <span class="k ${f.kind}">${f.kind}</span><span class="p">${esc(f.path.slice(cut + 1))}<small>${esc(f.path.slice(0, Math.max(cut, 0)))}</small></span></div>`;
     }).join('');
+  }
+
+  async function pull() {
+    const p = project;
+    if (!p || !data?.upstream || pulling.has(p)) return;
+    pulling.add(p);
+    render();
+    try {
+      const n = await api.gitPull(p);
+      flash(!n ? tr('Already up to date ✓') : n === 1 ? tr('{n} new commit pulled ✓', { n }) : tr('{n} new commits pulled ✓', { n }));
+    } catch (e) { flash(clean(e)); }
+    pulling.delete(p);
+    render();
+    refresh();
   }
 
   function select(i) {
@@ -117,6 +132,7 @@
 
   const openCurrent = () => open && open.kind !== 'D' && openFile(data.top + sep + open.path.replace(/\//g, sep));
 
+  headEl.addEventListener('click', (e) => { if (e.target.closest('[data-act="pull"]')) pull(); });
   listEl.addEventListener('click', (e) => {
     const row = e.target.closest('.chg');
     if (row) { select(+row.dataset.i); showDiff(data.files[sel]); }
@@ -129,6 +145,7 @@
       case 'End': select(1e9); break;
       case 'Enter': showDiff(data?.files?.[sel]); break;
       case 'r': case 'R': refresh(); break;
+      case 'p': case 'P': if (e.ctrlKey || e.metaKey) return; pull(); break;
       case 'ArrowLeft': window.issuesPanel.switchKind('pulls'); setFocus('issues'); break;
       case 'ArrowRight': window.issuesPanel.switchKind('issues'); setFocus('issues'); break;
       default: return;
