@@ -114,7 +114,7 @@ async function refreshTree() {
 function flatten() {
   const out = [];
   const walk = (nodes) => nodes.forEach((n) => { out.push(n); if (n.dir && n.expanded) walk(n.children); });
-  walk(rootNodes);
+  walk(window.kitchen.order(rootNodes));
   return out;
 }
 
@@ -134,21 +134,22 @@ function projStatus(p) {
   return Object.keys(MARKS).find((k) => list.some((t) => t.status === k)) || 'live';
 }
 
-/** Swap only the marks, so the tree keeps its scroll position. */
+/** Swap only the marks; the blocks on the left follow in kitchen.js. */
 function updateMarks() {
   const swap = (el, st) => { if (el && el.className !== ('mark ' + st)) el.outerHTML = markHtml(st); };
-  treeEl.querySelectorAll('.row.project').forEach((row) => {
-    const n = visible[+row.dataset.i];
-    if (n) swap(row.querySelector('.mark'), projStatus(n.path));
-  });
   projtabsEl.querySelectorAll('.ptab').forEach((el) => swap(el.querySelector('.mark'), projStatus(el.dataset.p)));
   tabs.forEach((t) => swap(t.tabEl.querySelector('.mark'), t.dead ? '' : t.status || ''));
+  window.kitchen?.render();
 }
 
 function setStatus(t, st) {
   if (st === 'done' && shownTabs().includes(t) && document.hasFocus()) st = ''; // you're already looking at it
-  if ((t.status || '') === st) return;
+  const was = t.status || '';
+  if (was === st) return;
   t.status = st;
+  // since when: a question in between doesn't restart the clock of the task, and having seen a result doesn't either
+  if (st === 'busy') t.since = t.turn = was === 'waiting' && t.turn ? t.turn : Date.now();
+  else if (!['done', 'failed'].includes(was)) t.since = Date.now();
   t.quietCheck = 0;
   updateMarks();
 }
@@ -159,12 +160,12 @@ api.onClaudeStatus((id, { status, sessionId }) => {
   const t = tabById.get(id);
   if (!t || t.dead) return;
   if (sessionId && t.sessionId !== sessionId) { t.sessionId = sessionId; saveSession(); }
-  if (status === 'resumed') { if (t.status === 'waiting') setStatus(t, 'busy'); } else setStatus(t, status);
+  if (status === 'resumed') { if (t.status === 'waiting') setStatus(t, 'busy'); } else setStatus(t, status === 'answered' ? 'busy' : status);
   if (status !== 'busy') document.dispatchEvent(new CustomEvent('claudedone', { detail: { project: t.project } }));
 });
 api.onClaudeOpen((id) => {
   const t = tabById.get(id);
-  if (!t) return;
+  if (!t || window.accountOpen()) return;
   askDone?.(false);
   if (settingsOpen()) closeSettings(false);
   activateTab(t);
@@ -180,32 +181,43 @@ function noteInput(t, d) {
 setInterval(() => {
   const now = Date.now();
   tabs.forEach((t) => {
-    if (t.quietCheck && now - t.quietCheck > 3000 && now - (t.lastData || 0) > 3000) setStatus(t, '');
+    if (t.quietCheck && now - t.quietCheck > 3000 && now - (t.lastData || 0) > 3000) { window.kitchen?.interrupted(t); setStatus(t, ''); }
   });
 }, 1000);
 
-function renderTree(keepPath) {
+/** Projects are blocks (kitchen.js), with their folders and files below them when "Files" is open. */
+function renderTree(keepPath = visible[selIdx]?.path) {
   visible = flatten();
   if (keepPath) {
     const i = visible.findIndex((n) => n.path === keepPath);
     if (i >= 0) selIdx = i;
   }
   selIdx = Math.max(0, Math.min(selIdx, visible.length - 1));
-  const frag = document.createDocumentFragment();
-  visible.forEach((n, i) => {
+  window.kitchen.placed(visible.filter((n) => n.depth === 0));
+  const rows = visible.map((n, i) => {
+    if (n.project) {
+      const card = window.kitchen.card(n);
+      card.dataset.i = i;
+      card.classList.toggle('sel', i === selIdx);
+      card.classList.toggle('has-files', visible[i + 1]?.depth > 0);
+      return card;
+    }
     const row = document.createElement('div');
-    row.className = 'row' + (n.dir ? ' dir' : '') + (n.project ? ' project' : '') +
-      (!n.dir && n.name.startsWith('.env') ? ' env' : '') + (i === selIdx ? ' sel' : '');
+    row.className = 'row' + (n.dir ? ' dir' : '') +
+      (!n.dir && n.name.startsWith('.env') ? ' env' : '') + (i === selIdx ? ' sel' : '') +
+      (n.depth ? ' in' + (visible[i + 1]?.depth > 0 ? '' : ' end') : '');
     row.style.paddingLeft = 6 + n.depth * 14 + 'px';
     row.dataset.i = i;
     row.innerHTML = `<span class="tw">${n.dir ? (n.expanded ? '▾' : '▸') : ''}</span><span class="name"></span>`;
     row.querySelector('.name').textContent = n.name;
-    if (n.project) row.insertAdjacentHTML('beforeend', markHtml(projStatus(n.path)));
-    if (n.project) row.insertAdjacentHTML('beforeend', `<span class="play" title="${tr('Start Claude')}">▶</span>`);
-    frag.appendChild(row);
+    return row;
   });
-  treeEl.replaceChildren(frag);
-  scrollSelIntoView();
+  // Blocks that stay where they are must not leave the page: that would restart their animation.
+  const top = treeEl.scrollTop;
+  const keep = new Set(rows);
+  [...treeEl.children].forEach((el) => { if (!keep.has(el)) el.remove(); });
+  rows.forEach((el, i) => { if (treeEl.children[i] !== el) treeEl.insertBefore(el, treeEl.children[i] || null); });
+  treeEl.scrollTop = top;
 }
 
 function scrollSelIntoView() {
@@ -243,7 +255,7 @@ async function activate(node, ctrl) {
 
 treeEl.addEventListener('keydown', async (e) => {
   const n = visible[selIdx];
-  const page = Math.floor(treeEl.clientHeight / 22) - 1;
+  const page = Math.max(1, Math.floor(treeEl.clientHeight / (treeEl.scrollHeight / Math.max(1, visible.length))) - 1);
   switch (e.key) {
     case 'ArrowDown': select(selIdx + 1); break;
     case 'ArrowUp': select(selIdx - 1); break;
@@ -286,12 +298,18 @@ treeEl.addEventListener('click', (e) => {
   select(i);
   const n = visible[i];
   if (e.target.classList.contains('play')) return openProject(n.path);
+  if (n.project && !e.target.closest('.files')) { // a project that isn't open yet takes a double-click
+    const ses = e.target.closest('.cook-ses');
+    if (ses) window.kitchen.go(tabById.get(ses.dataset.tab));
+    else if (tabsOf(n.path).length) openProject(n.path);
+    return;
+  }
   if (n.dir) toggle(n);
   else openFile(n.path, false);
 });
 treeEl.addEventListener('dblclick', (e) => {
   const row = e.target.closest('.row');
-  if (!row || e.target.classList.contains('play')) return;
+  if (!row || e.target.closest('.play, .files')) return;
   const n = visible[+row.dataset.i];
   if (n.project) openProject(n.path);
 });
@@ -371,6 +389,7 @@ function renderBars() {
     el.querySelector('.x').title = tr('Close project');
   });
   tabs.forEach((t) => { t.tabEl.hidden = t.project !== cur; });
+  window.kitchen?.render();
   $('#tabs').hidden = !cur;
   $('#new-claude').hidden = !cur || tabsOf(cur).some((t) => isClaude(t) && t.path === cur && (!t.dead || t.lazy));
 }
@@ -660,6 +679,8 @@ async function openTerminal(cwd, command, opts = {}) {
 
 async function startPty(t, resume) {
   t.status = '';
+  t.cook = null;
+  t.since = t.turn = 0;
   try {
     await api.ptyCreate({ id: t.id, cwd: t.path, cols: t.term.cols, rows: t.term.rows, command: t.command, resume });
     t.dead = false;
@@ -844,12 +865,12 @@ api.onFsChanged(() => { if (ROOT && !window.welcomeOpen?.()) refreshTree().catch
 
 function runShortcut(action) {
   if (askDone) return;
-  if (window.welcomeOpen?.() || window.newProjectOpen?.()) return;
+  if (window.welcomeOpen?.() || window.newProjectOpen?.() || window.accountOpen?.()) return;
   if (action === 'switch-commit') { window.switcher.commit(); return; }
   if (action === 'settings') return settingsOpen() ? closeSettings() : openSettings();
   const inTerm = focusSide === 'term' && !settingsOpen();
   if (settingsOpen()) {
-    if (!action.startsWith('focus-')) return;
+    if (!action.startsWith('focus-') && action !== 'next-waiting') return;
     closeSettings(false);
   }
   switch (action) {
@@ -860,6 +881,7 @@ function runShortcut(action) {
       setFocus('term');
       break;
     }
+    case 'next-waiting': window.kitchen?.next(); break;
     case 'split': toggleSplit(); break;
     case 'focus-issues': window.issuesPanel?.show(); setFocus('issues'); break;
     case 'next-tab': cycleTab(1); break;
@@ -1121,6 +1143,7 @@ async function startWorkspace() {
   await applyBackground(SETTINGS.background);
   api.version().then((v) => { $('#app-version').textContent = 'fAIerball v' + v; $('#empty-version').textContent = 'v' + v; });
   ROOT = await api.root();
+  await window.accountGate();
   if (!SETTINGS.onboarded || !ROOT) { window.showWelcome(); return; }
   await startWorkspace();
 })();

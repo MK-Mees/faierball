@@ -17,10 +17,11 @@
 
 ## What can it do?
 
-- **Project tree.** Browse your projects folder and press Enter to start Claude in a project.
+- **Your projects in one column.** Every project is a block. Press Enter or double-click to start Claude there, or open **Files** to browse its folders.
 - **Tabs per project.** Every project has a Claude tab, and **＋ Terminal** opens extra plain terminals in the project folder.
 - **Two tabs side by side.** Use **◫ Split** to put Claude on the left and a terminal on the right, for example. Drag the edge to set the width.
 - **See what Claude is up to.** 🔥 = busy, ✋ = waiting for you, ✓ = done. If you are in another window you get a notification; click it to go straight to the right project.
+- **All your agents at a glance.** Each block shows what Claude is doing in that project: which file or command, for how long, and which agents are helping. Projects that need you are on top; click one or press `F4` to go there.
 - **Continue where you left off.** On startup your tabs are open again and Claude picks up the same conversation.
 - **View changes.** See which files in a project changed since the last commit, with their diffs.
 - **New project** from the project tree: empty or with the Laravel installer.
@@ -59,6 +60,7 @@ You need a Claude account (Pro/Max subscription or API).
 | Key | Action |
 |---|---|
 | `F1` / `F2` / `F3` | Folders / terminal / issues & changes |
+| `F4` | Next Claude that needs you |
 | `Enter` | Open project (starts Claude) |
 | `Ctrl+Enter` | Claude in the selected subfolder |
 | `E` | Open the project's `.env` |
@@ -75,7 +77,7 @@ You need a Claude account (Pro/Max subscription or API).
 | `P` (in Changes) | Pull the latest commits |
 | `Ctrl+,` | Settings |
 
-On a Mac, use `⌘` instead of `Ctrl` (except for `Ctrl+Tab`). Also: `⌘1` / `⌘2` / `⌘3` for the panels, `⌘W` to close a tab and `⌥⌘←` / `⌥⌘→` for the previous / next tab.
+On a Mac, use `⌘` instead of `Ctrl` (except for `Ctrl+Tab`). Also: `⌘1` / `⌘2` / `⌘3` for the panels, `⌘4` for the next Claude that needs you, `⌘W` to close a tab and `⌥⌘←` / `⌥⌘→` for the previous / next tab.
 
 ## About `--dangerously-skip-permissions`
 

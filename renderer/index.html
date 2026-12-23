@@ -13,10 +13,12 @@
     <aside id="sidebar" class="panel" tabindex="-1">
       <div class="panel-head">
         <img class="logo" src="../build/icon-64.png" alt="" /> <span class="brand">f<b>AI</b>erball</span> <span class="key">F1</span>
+        <button type="button" id="next-waiting" title="Go to the next Claude that needs you (F4)" hidden></button>
       </div>
       <div id="tree" tabindex="0"></div>
       <div class="side-foot">
         <button id="newproj-btn" title="New project (Ctrl+Shift+N)">＋ New project</button>
+        <button id="account-btn" hidden></button>
         <button id="settings-btn" title="Settings (Ctrl+,)">⚙ Settings</button>
       </div>
     </aside>
@@ -174,6 +176,7 @@
           <span><kbd>O</kbd> pick up issue with Claude</span><span><kbd>G</kbd> open on GitHub</span>
           <span><kbd>Ctrl+P</kbd> find project</span><span><kbd>Ctrl+Shift+N</kbd> new project</span>
           <span><kbd>Ctrl+\</kbd> tabs side by side</span><span><kbd>F2</kbd> again: other half</span>
+          <span><kbd>F4</kbd> next Claude that needs you</span>
           <span><kbd>M</kbd> merge pull request</span><span><kbd>P</kbd> pull (in Changes)</span>
           <span><kbd>/</kbd> search issues</span><span><kbd>Esc</kbd> back to list</span>
         </div>
@@ -223,6 +226,62 @@
   </div>
 
   <!-- Confirmation (instead of the system dialog) -->
+  <!-- Account -->
+  <div id="account" class="modal-bg" hidden>
+    <div class="modal acc" role="dialog" aria-labelledby="acc-title">
+      <div class="modal-head">
+        <img class="logo" src="../build/icon-64.png" alt="" /> <span id="acc-title"></span>
+        <button type="button" class="close" id="acc-close" title="Close (Esc)">✕</button>
+      </div>
+      <div class="iss-kinds" id="acc-tabs">
+        <button type="button" data-mode="register">Create an account</button>
+        <button type="button" data-mode="login">Log in</button>
+      </div>
+      <form id="acc-register" class="modal-body" autocomplete="off">
+        <div><label>Your character</label><div class="acc-icons" role="radiogroup"></div><div class="error" data-for="icon"></div></div>
+        <label>Username<input name="username" maxlength="20" required spellcheck="false" /><div class="error" data-for="username"></div><small>Capitals are fine. You can't change it later.</small></label>
+        <label>Email address<input name="email" type="email" maxlength="254" required spellcheck="false" /><div class="error" data-for="email"></div><small>Check it carefully: you can't change it later.</small></label>
+        <label>Password<input name="password" type="password" required /><div class="error" data-for="password"></div><small>At least 8 characters.</small></label>
+        <label>Password again<input name="again" type="password" required /><div class="error" data-for="again"></div></label>
+        <div class="error" data-for="form"></div>
+        <button type="submit" class="primary">Create account</button>
+      </form>
+      <form id="acc-login" class="modal-body" autocomplete="off" hidden>
+        <label>Username or email address<input name="login" maxlength="254" required spellcheck="false" /><div class="error" data-for="login"></div></label>
+        <label>Password<input name="password" type="password" required /><div class="error" data-for="password"></div></label>
+        <div class="error" data-for="form"></div>
+        <button type="submit" class="primary">Log in</button>
+      </form>
+      <div id="acc-manage" class="modal-body" hidden>
+        <form id="acc-profile" autocomplete="off">
+          <div class="acc-me"><span class="avatar big" id="acc-face"></span><div><b id="acc-name"></b><span class="muted" id="acc-email"></span></div></div>
+          <div><label>Your character</label><div class="acc-icons" role="radiogroup"></div><div class="error" data-for="icon"></div></div>
+          <div class="error" data-for="form"></div>
+          <button type="submit" class="primary">Save</button>
+        </form>
+        <details id="acc-pass"><summary>Change password</summary>
+          <form id="acc-password" autocomplete="off">
+            <label>Current password<input name="current_password" type="password" required /><div class="error" data-for="current_password"></div></label>
+            <label>New password<input name="password" type="password" required /><div class="error" data-for="password"></div><small>At least 8 characters.</small></label>
+            <label>New password again<input name="again" type="password" required /><div class="error" data-for="again"></div></label>
+            <div class="error" data-for="form"></div>
+            <button type="submit">Change password</button>
+          </form>
+        </details>
+        <details><summary>Delete account</summary>
+          <form id="acc-remove" autocomplete="off">
+            <p class="muted">Your account is deleted right away and can't be restored. Your projects stay on this computer.</p>
+            <label>Current password<input name="current_password" type="password" required /><div class="error" data-for="current_password"></div></label>
+            <div class="error" data-for="form"></div>
+            <button type="submit" class="danger">Delete account</button>
+          </form>
+        </details>
+        <button type="button" class="ghost" id="acc-logout">Log out</button>
+      </div>
+      <div class="modal-foot" id="acc-later" hidden><button type="button" class="ghost">Continue without an account for now</button></div>
+    </div>
+  </div>
+
   <div id="ask" class="modal-bg" role="alertdialog" aria-labelledby="ask-title" aria-describedby="ask-body" hidden>
     <div class="modal ask-box">
       <div class="modal-body"><b id="ask-title"></b><div id="ask-body" class="muted"></div></div>
@@ -330,11 +389,13 @@
   <script src="themes.js"></script>
   <script src="background.js"></script>
   <script src="renderer.js"></script>
+  <script src="kitchen.js"></script>
   <script src="changes.js"></script>
   <script src="preview.js"></script>
   <script src="issues.js"></script>
   <script src="switcher.js"></script>
   <script src="newproject.js"></script>
+  <script src="account.js"></script>
   <script src="welcome.js"></script>
 </body>
 </html>

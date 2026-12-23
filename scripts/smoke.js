@@ -36,6 +36,7 @@ const about = process.argv.indexOf('--append-system-prompt-file') + 1;
 if (about && fs.readFileSync(process.argv[about], 'utf8').includes('Oppakken met Claude')) console.log('KNOWS' + '-APP');
 const file = process.argv[process.argv.indexOf('--settings') + 1];
 const url = JSON.parse(fs.readFileSync(file, 'utf8')).hooks.Stop[0].hooks[0].url;
+fs.writeFileSync(require('path').join(__dirname, require('path').basename(process.cwd()) + '.url'), url);
 fetch(url, { method: 'POST', body: JSON.stringify({ hook_event_name: 'UserPromptSubmit' }) }).then(() => console.log('FAKE' + '-READY'));
 setInterval(() => {}, 1000);
 `);
@@ -52,10 +53,30 @@ const site = require('http').createServer((req, res) => {
   res.end(req.url === '/two' ? '<h1>Page two</h1>' : '<meta name=viewport content="width=device-width"><h1>Page one</h1><a id=two href="/two">two</a> <a id=pop href="/two" target=_blank>pop</a> <a id=file href="file:///C:/">file</a>');
 });
 
+// The account server: one name is taken, everything else is fine
+let member = null;
+const server = require('http').createServer(async (req, res) => {
+  let body = '';
+  for await (const c of req) body += c;
+  const d = body ? JSON.parse(body) : {};
+  const send = (status, data) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(status === 204 ? undefined : JSON.stringify(data)); };
+  if (req.url === '/v1/account' && req.method === 'POST') {
+    if (d.username === 'taken') return send(422, { errors: { username: ['Bezet: ' + req.headers['accept-language']] } });
+    member = { username: d.username, email: d.email, icon: d.icon };
+    return send(201, { token: 'fball_secret', account: member });
+  }
+  if (req.headers.authorization !== 'Bearer fball_secret' || !member) return send(401, {});
+  if (req.method === 'PATCH') member.icon = d.icon;
+  if (req.method === 'DELETE') return send(204);
+  return send(200, { account: member });
+});
+
 const PORT = 9377;
 const built = process.argv[2];
 const env = { ...process.env, PATH: bin + path.delimiter + process.env.PATH };
 delete env.ELECTRON_RUN_AS_NODE;
+server.listen(PORT + 1, '127.0.0.1');
+env.FAIERBALL_API = `http://127.0.0.1:${PORT + 1}`;
 const app = spawn(built || require('electron'), [...(built ? [] : [repo]), `--remote-debugging-port=${PORT}`, `--user-data-dir=${profile}`], { env, stdio: 'inherit' });
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -103,11 +124,87 @@ const answers = async (what, n) => {
   let failed = false;
   try {
     await connect();
+    // the account
+    const fill = (form, values) => js(`(() => { const f = document.querySelector('#acc-${form}'); for (const [k, v] of Object.entries(${JSON.stringify(values)})) { f.elements[k].value = v; } f.dispatchEvent(new Event('input')); f.requestSubmit(); })()`);
+    const shown = (q) => js(`document.querySelector('${q}').getClientRects().length > 0`);
+    const newbie = { username: 'taken', email: 'a@b.nl', icon: 'fries', password: 'geheim123', again: 'geheim123' };
+    await until('without an account the app is locked', () => shown('#acc-register'));
+    if (await js(`rootNodes.length || tabs.length || !document.querySelector('#app').inert`)) throw new Error('the app already started');
+    await js(`document.querySelector('#acc-register').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    if (!(await shown('#account')) || (await shown('#acc-close'))) throw new Error('the account screen can be closed');
+    await fill('register', { ...newbie, again: 'anders123' });
+    await until('typos in the password are caught', () => js(`document.querySelector('#acc-register [data-for=again]').textContent.includes('niet gelijk')`));
+    await fill('register', newbie);
+    await until('errors from the server are at the field', () => js(`document.querySelector('#acc-register [data-for=username]').textContent === 'Bezet: nl'`));
+    await sleep(300);
+    await shot();
+    fs.copyFileSync(path.join(repo, 'dist', 'smoke.png'), path.join(repo, 'dist', 'smoke-register.png'));
+    await fill('register', { ...newbie, username: 'Mees' });
+    await until('registered', () => js(`!document.querySelector('#app').inert && document.querySelector('#account').hidden && document.querySelector('#account-btn').textContent === '🍟Mees'`));
+    if ((await js(`api.account('state').then(JSON.stringify)`)).includes('fball_')) throw new Error('the page can see the token');
+    if (fs.readFileSync(path.join(profile, 'account'), 'utf8').includes('fball_') || Buffer.from(fs.readFileSync(path.join(profile, 'account'), 'utf8'), 'base64').includes('fball_')) throw new Error('the token is readable on disk');
     await until('project tree is filled', () => js(`rootNodes.length === 2 && rootNodes[0].name === 'demo'`));
     await js('void openProject(rootNodes[0].path)');
     await until('claude starts with our settings file', async () => (await js(SCREEN)).includes('FAKE-READY'));
     await until('claude is told about the app', async () => (await js(SCREEN)).includes('KNOWS-APP'));
     await until('live status arrives', () => js(`activeTab.status === 'busy'`));
+    // managing the account
+    await js(`document.querySelector('#account-btn').click()`);
+    await until('your name and address are shown, not editable', () => js(`document.querySelector('#acc-name').textContent === 'Mees' && document.querySelector('#acc-email').textContent === 'a@b.nl' && !document.querySelector('#acc-profile input:not([type=radio])')`));
+    await sleep(300);
+    await shot();
+    fs.copyFileSync(path.join(repo, 'dist', 'smoke.png'), path.join(repo, 'dist', 'smoke-account.png'));
+    await fill('profile', { icon: 'owl' });
+    await until('and saves', () => js(`document.querySelector('#account-btn').textContent === '🦉Mees'`));
+    await js(`document.querySelector('#acc-logout').click()`);
+    await until('logging out locks the app again', async () => (await shown('#acc-login')) && !(await shown('#acc-close')) && (await js(`document.querySelector('#app').inert && tabs.length === 1`)));
+    if (fs.existsSync(path.join(profile, 'account'))) throw new Error('the token is still there after logging out');
+    server.closeAllConnections();
+    await new Promise((r) => server.close(r));
+    await fill('login', { login: 'mees', password: 'geheim123' });
+    await until('without a server you can go on', () => shown('#acc-later'));
+    await js(`document.querySelector('#acc-later button').click()`);
+    await until('and the app opens', () => js(`!document.querySelector('#app').inert && document.querySelector('#account').hidden`));
+    // the kitchen
+    const hook = (name, event, more = {}) => fetch(fs.readFileSync(path.join(bin, name + '.url'), 'utf8'), { method: 'POST', body: JSON.stringify({ hook_event_name: event, ...more }) });
+    const cook = (name) => js(`[...document.querySelectorAll('.cook')].find((e) => e.querySelector('b').textContent === '${name}')?.innerText || ''`);
+    const status = (name) => js(`tabs.find((t) => t.project.endsWith('${name}')).status`);
+    await until('every project is a block, with its files folded in', async () => (await js(`document.querySelectorAll('.cook').length === 2 && treeEl.children.length === 2`)) && (await cook('shared')).includes('Bestanden'));
+    await until('with its initials in its own color', () => js(`(() => { const d = [...document.querySelectorAll('.cook .disc')]; return d.map((x) => x.textContent).join() === 'DE,SH' && d[0].style.cssText !== d[1].style.cssText; })()`));
+    await until('the kitchen shows the session', async () => (await cook('demo')).includes('nadenken'));
+    await hook('demo', 'PreToolUse', { tool_name: 'Edit', tool_input: { file_path: 'C:\\x\\kaas.js' }, tool_use_id: '1' });
+    await until('and the file it works on', async () => (await cook('demo')).includes('✎ kaas.js') && (await status('demo')) === 'busy');
+    await hook('demo', 'PostToolUse', { tool_name: 'Edit', tool_use_id: '1' });
+    await until('a finished tool goes away', async () => (await cook('demo')).includes('nadenken'));
+    await hook('demo', 'PreToolUse', { tool_name: 'Agent', tool_input: { description: 'find hooks', subagent_type: 'Explore' }, tool_use_id: '2' });
+    await hook('demo', 'SubagentStart', { agent_id: 'a1', agent_type: 'Explore' });
+    await hook('demo', 'PreToolUse', { agent_id: 'a1', agent_type: 'Explore', tool_name: 'Grep', tool_input: { pattern: 'frituur' }, tool_use_id: '3' });
+    await until('subagents are listed with their work', async () => (await cook('demo')).includes('🍤 find hooks · 🔍 frituur'));
+    await hook('demo', 'Stop', { last_assistant_message: 'Started it.', background_tasks: [{ id: 'a1', type: 'subagent', status: 'running', description: 'find hooks', agent_type: 'Explore' }] });
+    await sleep(500);
+    if ((await status('demo')) !== 'busy') throw new Error('done while a subagent is still working');
+    await hook('demo', 'PostToolUse', { agent_id: 'a1', agent_type: 'Explore', tool_name: 'Grep', tool_use_id: '3' });
+    await until('an answer shows while an agent still works', async () => { const c = await cook('demo'); return c.includes('💬 Started it.') && c.includes('🍤 find hooks'); });
+    await js('void openProject(rootNodes[1].path)');
+    await until('a second session', async () => (await status('shared')) === 'busy' && !!(await cook('shared')));
+    await hook('demo', 'PermissionRequest', { tool_name: 'Bash', tool_input: { command: 'rm -rf patat' } });
+    await hook('demo', 'Notification', { notification_type: 'permission_prompt', message: 'Claude needs your permission' });
+    await until('who waits is on top, with the question', () => js(`document.querySelector('.cook').innerText.includes('Mag dit? $ rm -rf patat')`));
+    await sleep(300);
+    await shot();
+    fs.copyFileSync(path.join(repo, 'dist', 'smoke.png'), path.join(repo, 'dist', 'smoke-kitchen.png'));
+    await js(`runShortcut('next-waiting')`);
+    await until('F4 goes there', () => js(`activeTab.project.endsWith('demo') && focusSide === 'term'`));
+    await js(`runShortcut('next-waiting')`);
+    await until('and says when nobody else waits', () => js(`document.querySelector('#flash').textContent.includes('niemand')`));
+    await js(`document.querySelectorAll('.cook')[1].click()`);
+    await until('a click goes there too', () => js(`activeTab.project.endsWith('shared')`));
+    await hook('demo', 'SubagentStop', { agent_id: 'a1', agent_type: 'Explore' });
+    await hook('demo', 'Stop', { last_assistant_message: '**Klaar** met `frituren`.', background_tasks: [] });
+    await until('done, with the result', async () => (await status('demo')) === 'done' && (await cook('demo')).includes('Klaar met frituren.') && !(await cook('demo')).includes('🍤'));
+    await js(`closeTab(activeTab)`);
+    await until('a closed session leaves the kitchen', async () => !(await cook('shared')).includes('nadenken') && (await js(`activeTab.project.endsWith('demo')`)));
+    await hook('demo', 'UserPromptSubmit', { prompt: 'again' });
     await shot();
     await js(`api.ptyWrite(activeTab.id, '\\x03')`);
     await sleep(1000);
@@ -116,7 +213,10 @@ const answers = async (what, n) => {
     await js(`void openTerminal(rootNodes[0].path, '')`);
     await until('second tab', () => js(`activeTab.command === ''`));
     await answers('plain terminal works', 70);
-    await js('toggle(rootNodes[0], true)');
+    await js(`window.block = document.querySelector('.cook'); block.querySelector('.files').click()`);
+    await until('Files folds out the folders', () => js(`rootNodes[0].expanded && [...treeEl.querySelectorAll('.row.in')].some((r) => r.innerText.includes('.env')) && activeTab.command === ''`));
+    await js('refreshTree()');
+    await until('a refresh keeps the block', () => js(`document.querySelector('.cook') === window.block && window.block.isConnected`));
     await until('the buttons are on the right, away from the tabs', () => js(`(() => { const r = (q) => document.querySelector(q).getBoundingClientRect(); return r('#tabs').right - r('#split-btn').right < 12 && r('#new-term').left >= r('#subtabs').right && r('#subtabs').width > 300; })()`));
     await shot();
     fs.copyFileSync(path.join(repo, 'dist', 'smoke.png'), path.join(repo, 'dist', 'smoke-tabs.png'));

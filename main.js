@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, ipcMain, clipboard, shell, dialog, Notification, session } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, clipboard, shell, dialog, Notification, session, safeStorage, net } = require('electron');
 const path = require('path');
 const fs = require('fs/promises');
 const fsSync = require('fs');
@@ -6,13 +6,15 @@ const os = require('os');
 const pty = require('node-pty');
 const { execFile } = require('child_process');
 const claudeHooks = require('./lib/claude-hooks');
+const { plain } = require('./lib/activity');
 const about = require('./lib/about');
+const account = require('./lib/account');
 const preview = require('./lib/preview');
 const gitInfo = require('./lib/git');
 const projects = require('./lib/projects');
 const background = require('./lib/background');
 const { isMac, isWin, which, macPath, terminal } = require('./lib/platform');
-const { tr, setLang, LANGS } = require('./lib/i18n');
+const { tr, setLang, lang, LANGS } = require('./lib/i18n');
 
 // ---------- Settings ----------
 const guessRoot = () => {
@@ -109,6 +111,8 @@ function createWindow() {
     if (contents !== win.webContents && ((k === 'F5' && !input.alt) || (mod && !input.alt && k.toLowerCase() === 'r'))) { contents.reload(); event.preventDefault(); return; } // in the preview
     if (k === 'F1') action = 'focus-tree';
     else if (k === 'F2') action = 'focus-term';
+    else if (k === 'F4' && !input.control && !input.alt && !input.meta && !input.shift) action = 'next-waiting';
+    else if (isMac && mod && !input.alt && !input.shift && k === '4') action = 'next-waiting';
     else if (isMac && mod && !input.alt && !input.shift && ['1', '2', '3'].includes(k)) action = ['focus-tree', 'focus-term', 'focus-issues'][k - 1]; // F-keys need fn on a Mac
     else if (isMac && mod && !input.alt && !input.shift && k.toLowerCase() === 'w') action = 'close-tab';
     else if (isMac && mod && !input.alt && !input.shift && k.toLowerCase() === 'r') action = 'refresh-tree';
@@ -202,6 +206,13 @@ ipcMain.handle('setup:ghLogin', async () => {
   spawn('cmd.exe', ['/c', 'start', 'GitHub login', 'powershell.exe', '-NoExit', '-Command', 'gh auth login --web --git-protocol https'], {
     detached: true, stdio: 'ignore', windowsHide: false,
   }).unref();
+});
+
+// ---------- Account ----------
+const ACCOUNT_ACTIONS = ['state', 'refresh', 'register', 'login', 'logout', 'update', 'password', 'remove'];
+ipcMain.handle('account', (_e, action, data) => {
+  if (!ACCOUNT_ACTIONS.includes(action)) throw new Error('Unknown action');
+  return account[action](data || {});
 });
 
 ipcMain.handle('settings:get', () => ({ ...settings, defaults: DEFAULTS }));
@@ -324,11 +335,13 @@ ipcMain.handle('git:diff', (_e, dir, file, old) => {
 
 // ---------- Claude status & notifications ----------
 const toasts = new Map(); // tab id -> Notification (also keeps it alive so the click works)
-function dropToast(id) { toasts.get(id)?.close(); toasts.delete(id); }
+const answered = new Set(); // tab ids whose notification is an answer while agents are still working
+function dropToast(id) { toasts.get(id)?.close(); toasts.delete(id); answered.delete(id); }
 
 function onClaudeStatus(id, info) {
   if (!win) return;
   win.webContents.send('claude:status', id, info);
+  if (info.status === 'resumed' && answered.has(id)) return; // just one of those agents at work
   if (info.status === 'busy' || info.status === 'resumed') { dropToast(id); return; }
   if (!settings.notify || win.isFocused() || !sessionDirs.has(id)) return;
   win.flashFrame(true);
@@ -336,10 +349,11 @@ function onClaudeStatus(id, info) {
   const name = path.relative(settings.root, sessionDirs.get(id)) || path.basename(settings.root);
   const [title, fallback] = {
     done: [tr('🔥 {name} is done', { name }), tr('Claude has finished your task.')],
+    answered: [tr(info.agents === 1 ? '💬 {name} answered, {n} agent still working' : '💬 {name} answered, {n} agents still working', { name, n: info.agents }), tr('Claude has answered.')],
     waiting: [tr('✋ {name} is waiting for you', { name }), tr('Claude needs your answer.')],
     failed: [tr('⚠ {name} has stopped', { name }), tr('Something went wrong with Claude.')],
   }[info.status];
-  const text = info.message.replace(/[*_`#>]+/g, '').replace(/\s+/g, ' ').trim();
+  const text = plain(info.message);
   dropToast(id);
   const n = new Notification({ title, body: text.length > 160 ? text.slice(0, 160) + '…' : text || fallback, ...(isMac ? {} : { icon: path.join(__dirname, 'build', 'icon.png') }) });
   n.on('click', () => {
@@ -351,6 +365,7 @@ function onClaudeStatus(id, info) {
     win.webContents.send('claude:open', id);
   });
   toasts.set(id, n);
+  if (info.status === 'answered') answered.add(id);
   n.show();
 }
 
@@ -606,7 +621,8 @@ app.whenReady().then(async () => {
   loadSettings();
   fixToastShortcut();
   watchRoot();
-  await claudeHooks.start(app.getPath('userData'), onClaudeStatus);
+  account.setup({ file: path.join(app.getPath('userData'), 'account'), crypt: safeStorage, fetch: (url, opts) => net.fetch(url, opts), lang, packaged: app.isPackaged });
+  await claudeHooks.start(app.getPath('userData'), onClaudeStatus, (id, a) => win?.webContents.send('claude:activity', id, a));
   const splash = settings.splash !== false && !process.env.FAIERBALL_NO_SPLASH ? playSplash() : Promise.resolve();
   if (isMac) await refreshPath(); // before the first terminal or gh call
   if (settings.aboutApp) claudeVersion(); // known by the time the first tab opens
