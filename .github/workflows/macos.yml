@@ -33,6 +33,8 @@ jobs:
         run: |
           codesign --verify --deep --strict --verbose=2 "dist/${{ matrix.dir }}/fAIerball.app"
           npm run smoke -- "$PWD/dist/${{ matrix.dir }}/fAIerball.app/Contents/MacOS/fAIerball"
+      - name: Update an older version
+        run: node scripts/test-mac-update.js "dist/${{ matrix.dir }}/fAIerball.app" dist/*-${{ matrix.arch }}.dmg
       - uses: actions/upload-artifact@v4
         if: always()
         with:

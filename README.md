@@ -35,7 +35,7 @@
 - **Themes.** Night, Fire, Forest, Ocean and Light, or pick your own colors.
 - **English or Dutch.** The app starts in English; choose your language in ⚙ Settings.
 - **Chat background.** A spinning fAIerball or your own picture, as transparent as you like.
-- **Keeps itself up to date.** New versions are downloaded automatically on Windows; on a Mac you get a message.
+- **Keeps itself up to date.** New versions are downloaded automatically, and installed when you restart or close the app.
 
 ## Installing on Windows
 
@@ -52,7 +52,7 @@
 2. The app is not signed (yet), so macOS blocks it the first time. Go to **System Settings → Privacy & Security** and click **Open Anyway** at the bottom.
 3. The welcome screen helps you with the rest.
 
-The app tells you when there is a new version, but on a Mac you download and install it yourself.
+After that the app updates itself, as long as it is in **Applications** and you may change it there. Otherwise you get a link to the download.
 
 You need a Claude account (Pro/Max subscription or API), and a free fAIerball account that you create on first start.
 

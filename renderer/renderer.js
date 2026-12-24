@@ -1155,16 +1155,16 @@ async function startWorkspace() {
   const toast = $('#update-toast');
   let ready = null;
   const label = () => {
-    if (ready) $('#update-version').textContent = tr(isMac ? 'fAIerball v{v} is available.' : 'fAIerball v{v} has been downloaded.', { v: ready });
-    if (isMac) $('#update-now').textContent = tr('Download');
+    if (ready) $('#update-version').textContent = tr(ready.link ? 'fAIerball v{v} is available.' : 'fAIerball v{v} has been downloaded.', { v: ready.v });
+    $('#update-now').textContent = tr(ready?.link ? 'Download' : 'Restart');
   };
   const show = (v) => { ready = v; label(); toast.hidden = false; };
   document.addEventListener('langchange', label);
   api.onUpdateReady(show);
   api.updatePending().then((v) => v && show(v));
-  $('#update-later').addEventListener('click', () => { toast.hidden = true; if (!isMac) flash(tr('The update will be installed when you close fAIerball')); });
+  $('#update-later').addEventListener('click', () => { toast.hidden = true; if (!ready.link) flash(tr('The update will be installed when you close fAIerball')); });
   $('#update-now').addEventListener('click', async () => {
-    if (isMac) { toast.hidden = true; api.installUpdate(); return; } // opens the download
+    if (ready.link) { toast.hidden = true; api.installUpdate(); return; } // opens the download
     const live = tabs.filter((t) => t.kind === 'term' && !t.dead).length;
     const dirty = tabs.some((t) => t.modified);
     const body = [live && stopText(live), dirty && tr('There are unsaved files.')].filter(Boolean).join('\n');

@@ -501,14 +501,21 @@ const answers = async (what, n) => {
     await sleep(500); // the panel has stopped moving
     const grown = () => js(`document.querySelector('#preview').classList.contains('big')`);
     if (await grown()) throw new Error('it grew without the mouse on it');
-    const spot = await page(`(() => { const r = document.querySelector('#two').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
-    const at = await js(`(() => { const r = document.querySelector('webview').getBoundingClientRect(); return { x: r.x, y: r.y }; })()`);
-    for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
-      void send('Input.dispatchMouseEvent', { type, x: at.x + spot.x, y: at.y + spot.y, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 });
-      await sleep(150);
+    // A slow machine may still be drawing the page at its old size, and then a click misses: try again, like a person would
+    for (let i = 0; i < 4; i++) {
+      if (i) { void send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 500, y: 300 }); await sleep(1000); }
+      const spot = await page(`(() => { const r = document.querySelector('#two').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+      const at = await js(`(() => { const r = document.querySelector('webview').getBoundingClientRect(); return { x: r.x, y: r.y }; })()`);
+      for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
+        void send('Input.dispatchMouseEvent', { type, x: at.x + spot.x, y: at.y + spot.y, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 });
+        await sleep(150);
+      }
+      if (await grown()) throw new Error('it grew during the click');
+      await sleep(1200);
+      if (await js(`document.querySelector('webview').getURL().endsWith('/two')`)) break;
+      console.log(`  (click ${i + 1} missed)`);
     }
     await until('you can click through it', () => js(`document.querySelector('webview').getURL().endsWith('/two') && document.querySelector('#pv-url').value.endsWith('/two')`));
-    if (await grown()) throw new Error('it grew during the click');
     await js(`document.querySelector('#pv-back').click()`);
     await until('and back', () => js(`document.querySelector('webview').getURL().endsWith('/')`));
     await page(`document.querySelector('#file').click()`);

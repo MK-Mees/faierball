@@ -11,6 +11,7 @@ const about = require('./lib/about');
 const account = require('./lib/account');
 const friends = require('./lib/friends');
 const tokens = require('./lib/tokens');
+const macUpdate = require('./lib/mac-update');
 const preview = require('./lib/preview');
 const gitInfo = require('./lib/git');
 const projects = require('./lib/projects');
@@ -687,7 +688,7 @@ app.whenReady().then(async () => {
 app.on('window-all-closed', () => { if (win !== undefined) app.quit(); }); // undefined: only the splash was open so far
 
 // ---------- Auto-update via GitHub Releases (only in the installed app) ----------
-let updateReady = null;
+let updateReady = null; // { v, link }: link = the user has to download it
 function setupAutoUpdate() {
   if (!app.isPackaged) return;
   if (isMac) { setupMacUpdate(); return; }
@@ -696,10 +697,10 @@ function setupAutoUpdate() {
   autoUpdater.autoDownload = false; // see update-available
   autoUpdater.autoInstallOnAppQuit = true; // also installs when the user just closes the app
   // Download each version once: otherwise every check verifies the installer again and brings back a dismissed toast.
-  autoUpdater.on('update-available', (info) => { if (info.version !== updateReady) autoUpdater.downloadUpdate().catch(() => {}); });
+  autoUpdater.on('update-available', (info) => { if (info.version !== updateReady?.v) autoUpdater.downloadUpdate().catch(() => {}); });
   autoUpdater.on('update-downloaded', (info) => {
-    updateReady = info.version;
-    win?.webContents.send('update:ready', info.version);
+    updateReady = { v: info.version, link: false };
+    win?.webContents.send('update:ready', updateReady);
   });
   autoUpdater.on('error', () => {}); // offline etc. → try again later
   const check = () => autoUpdater.checkForUpdates().catch(() => {});
@@ -708,29 +709,47 @@ function setupAutoUpdate() {
   ipcMain.handle('update:install', () => autoUpdater.quitAndInstall());
 }
 
-/** macOS only installs updates of signed apps, so there we point to the download instead. */
+/** The app replaces itself (lib/mac-update.js). Where that is not possible we point to the download. */
 function setupMacUpdate() {
-  let url = '';
-  const newer = (a, b) => {
-    const [x, y] = [a, b].map((v) => v.split('.').map(Number));
-    const i = x.findIndex((n, j) => n !== y[j]);
-    return i >= 0 && x[i] > y[i];
-  };
+  const place = { app: path.resolve(process.execPath, '..', '..', '..'), dir: path.join(app.getPath('userData'), 'update') };
+  let url = ''; // the download, if the user has to do it
+  let busy = false;
+  let tries = 0;
+  let started = false;
   const check = async () => {
+    if (busy || started) return;
+    busy = true;
     try {
       const r = await fetch('https://api.github.com/repos/MK-Mees/faierball/releases/latest', { headers: { 'User-Agent': 'faierball' } });
       if (!r.ok) return;
       const rel = await r.json();
       const v = rel.tag_name.replace(/^v/, '');
-      const dmg = rel.assets.find((a) => a.name === `fAIerball-${v}-${process.arch}.dmg`); // built a bit later than the Windows version
-      if (!dmg || v === updateReady || !newer(v, app.getVersion())) return;
-      url = dmg.browser_download_url;
-      updateReady = v;
-      win?.webContents.send('update:ready', v);
-    } catch {} // offline etc. → try again later
+      const asset = rel.assets.find((a) => a.name === `fAIerball-${v}-${process.arch}.dmg`); // built a bit later than the Windows version
+      if (!asset || v === updateReady?.v || !macUpdate.newer(v, app.getVersion())) return;
+      updateReady = null; // an older one that was ready is replaced
+      let link = false;
+      try { await macUpdate.prepare({ ...place, v, asset }); tries = 0; } catch (e) {
+        if (!e.link && ++tries < 3) return; // the connection was lost, for example → try again later
+        link = true;
+      }
+      url = link ? asset.browser_download_url : '';
+      updateReady = { v, link };
+      win?.webContents.send('update:ready', updateReady);
+    } catch {} finally { busy = false; } // offline etc. → try again later
   };
   setTimeout(check, 5000);
   setInterval(check, 30 * 60 * 1000);
-  ipcMain.handle('update:install', () => url && shell.openExternal(url));
+  const install = (again) => {
+    if (started || !updateReady || updateReady.link) return;
+    started = true;
+    macUpdate.install({ ...place, v: updateReady.v, again });
+  };
+  let again = false;
+  app.on('will-quit', () => install(again)); // also when the user just closes the app
+  ipcMain.handle('update:install', () => {
+    if (url) return shell.openExternal(url);
+    again = true;
+    app.quit();
+  });
 }
 ipcMain.handle('update:pending', () => updateReady);
