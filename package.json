@@ -1,6 +1,6 @@
 {
   "name": "faierball",
-  "version": "1.13.0",
+  "version": "1.14.0",
   "description": "fAIerball: je projecten links, Claude Code rechts",
   "main": "main.js",
   "scripts": {
