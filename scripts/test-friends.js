@@ -96,6 +96,50 @@ const ok = (what) => console.log('✓ ' + what);
   assert.equal(await bob.do('profile', { id }), null);
   ok('the profile of a friend');
 
+  // the open connection
+  {
+    const f = fakeServer();
+    f.live = true;
+    const [kim, sam] = [client(f, 'Kim', dir()), client(f, 'Sam', dir())];
+    for (const c of [kim, sam]) c.start();
+    f.friendships.push({ id: 'L1', from: 'Kim', to: 'Sam', ok: true });
+    await wait(150);
+    assert.equal(f.sockets.length, 2);
+    await kim.sync();
+    await sam.sync();
+    await wait(1600); // news is fetched at most every 1.5 seconds
+    const began = Date.now();
+    kim.do('send', { id: 'L1', text: 'meteen' });
+    while (!sam.chat('L1').includes('<meteen') && Date.now() - began < 3000) await wait(10);
+    assert.deepEqual(sam.chat('L1'), ['<meteen']);
+    assert(Date.now() - began < 500, 'slow: ' + (Date.now() - began));
+    ok('with an open connection a message arrives right away');
+    const before = f.syncs;
+    for (let i = 0; i < 30; i++) f.sockets.forEach((x) => x.say('news'));
+    await wait(1800);
+    assert(f.syncs - before <= 6, 'asked ' + (f.syncs - before) + ' times');
+    ok('and a lot of news is fetched in one go');
+    const old = f.sockets.find((x) => x.channel.includes('Sam'));
+    old.lost();
+    await wait(200);
+    assert.equal(f.sockets.length, 2);
+    assert(f.sockets.every((x) => x !== old && x.channel));
+    ok('a lost connection comes back');
+    f.live = false;
+    await kim.sync();
+    await sam.sync();
+    await wait(50);
+    assert.equal(f.sockets.length, 0);
+    kim.do('send', { id: 'L1', text: 'zonder' });
+    await wait(50);
+    await sam.sync();
+    assert(sam.chat('L1').includes('<zonder'));
+    ok('without it everything still works');
+    const { live } = require('../lib/live');
+    for (const url of ['ws://example.com:80', 'https://example.com', 'nonsense']) live({ Socket: class { constructor() { throw new Error('connected to ' + url); } }, wait: () => { throw new Error('tried ' + url); } }).use({ url, key: 'k', channel: 'c' });
+    ok('only a secure address is used');
+  }
+
   // tokens
   const { count } = require('../lib/tokens');
   const logs = dir();

@@ -3,6 +3,19 @@ const path = require('path');
 
 function fakeServer() {
   const s = { friendships: [], devices: [], mail: [], photos: {}, profiles: {}, seen: [], last: {}, n: 0 };
+  // The open connection: set s.live to true to offer it. `s.sockets` are the apps that are connected.
+  s.live = false;
+  s.sockets = [];
+  s.Socket = class {
+    constructor(url) { this.url = url; s.sockets.push(this); setTimeout(() => this.say('pusher:connection_established', { socket_id: '1.' + s.sockets.length, activity_timeout: 30 })); }
+    say(event, data = {}, channel = this.channel) { if (s.sockets.includes(this)) this.onmessage({ data: JSON.stringify({ event, data: JSON.stringify(data), channel }) }); }
+    send(text) { const m = JSON.parse(text); if (m.event === 'pusher:subscribe' && m.data.auth === 'signed ' + m.data.channel) { this.channel = m.data.channel; this.say('pusher_internal:subscription_succeeded'); } }
+    close() { s.sockets = s.sockets.filter((x) => x !== this); }
+    lost() { this.close(); this.onclose(); }
+  };
+  const news = (...users) => { for (const x of s.sockets) if (users.some((u) => x.channel?.startsWith('private-' + u + '-'))) setTimeout(() => x.say('news')); };
+  const channels = new Map();
+  const channelOf = (who) => { if (!channels.has(who.session)) channels.set(who.session, `private-${who.user}-${channels.size}`); return channels.get(who.session); };
   /** `who`: { user, session }. Returns [status, data]. */
   s.handle = (who, method, url, d = {}) => {
     s.last[who.user] = Date.now();
@@ -10,10 +23,13 @@ function fakeServer() {
     const keys = (user) => s.devices.filter((x) => x.user === user).map((x) => x.key);
     const other = (f) => (f.from === who.user ? f.to : f.from);
     const f = s.friendships.find((x) => url.startsWith('/friends/' + x.id) || x.id === d.friend);
+    if (url === '/broadcasting/auth') return d.channel_name === channelOf(who) ? [200, { auth: 'signed ' + d.channel_name }] : [403, {}];
     if (url.startsWith('/sync')) {
+      s.syncs = (s.syncs || 0) + 1;
       const v = url.includes('v=2') ? 2 : 1;
       if (device) device.v = v;
       return [200, {
+        live: s.live && device ? { url: 'wss://ws.test:443', key: 'k', channel: channelOf(who) } : null,
         device: device?.key || null, devices: keys(who.user),
         friends: s.friendships.filter((x) => x.from === who.user || x.to === who.user).map((x) => ({
           id: x.id, username: other(x), icon: 'robot', status: x.ok ? 'friends' : x.from === who.user ? 'outgoing' : 'incoming', devices: x.ok ? keys(other(x)) : [],
@@ -47,6 +63,7 @@ function fakeServer() {
         s.mail.push(m);
         if (d.v !== 2) s.seen.push(m);
       }
+      news(who.user, other(f));
       return [201, {}];
     }
     if (url === '/messages/received') {
@@ -66,7 +83,7 @@ function client(s, user, dir, request = null) {
   const app = { friends: require(file), user, session: Symbol(user), news: [], came: [], offline: false, dir: path.join(dir) };
   const crypt = { isEncryptionAvailable: () => true, encryptString: (t) => Buffer.from(t), decryptString: (b) => b.toString() };
   app.start = () => app.friends.setup({
-    dir, crypt, onChange: (st) => { app.state = st; }, onMessage: (m) => app.news.push(m.username), onOnline: (m) => app.came.push(m.username),
+    dir, crypt, live: { Socket: s?.Socket, wait: () => 50 }, onChange: (st) => { app.state = st; }, onMessage: (m) => app.news.push(m.username), onOnline: (m) => app.came.push(m.username),
     account: {
       identity: () => 'test ' + user.toLowerCase(), state: () => ({ account: { username: user } }),
       request: request || (async (method, url, body) => {
