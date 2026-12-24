@@ -16,7 +16,7 @@ fAIerball is gemaakt door MK Developers uit Groningen. Wij zijn verantwoordelijk
 | De dagen waarop je de app gebruikte | je streak; vrienden zien die ook, tenzij je dat uitzet | ongeveer 400 dagen |
 | E-mailadres | inloggen, en codes om je adres te bevestigen of je wachtwoord te herstellen; anderen zien het nooit | tot je je account verwijdert |
 | Wachtwoord | inloggen; alleen als hash, dus wij kennen het niet | tot je je account verwijdert |
-| Waar je bent ingelogd: een inlogsleutel, een publieke versleutelingssleutel en wanneer die voor het laatst is gebruikt | ingelogd blijven, berichten voor dat apparaat versleutelen, en je vrienden laten zien of je online bent of wanneer je dat voor het laatst was | tot je uitlogt, uiterlijk na een jaar |
+| Waar je bent ingelogd: een inlogsleutel, een publieke versleutelingssleutel en wanneer die voor het laatst is gebruikt | ingelogd blijven, berichten voor dat apparaat versleutelen, en je vrienden laten zien of je online bent of wanneer je dat voor het laatst was; dat je aan het typen bent wordt alleen doorgegeven, niet bewaard | tot je uitlogt, uiterlijk na een jaar |
 | Vrienden en verzoeken, ook afgewezen verzoeken | je vriendenlijst; en zorgen dat een afgewezen verzoek niet opnieuw binnenkomt | tot een van jullie de vriendschap beëindigt of het account verwijdert |
 | Berichten, foto's en bevestigingen (bezorgd, gelezen) die nog niet zijn bezorgd, versleuteld, met van wie, voor wie en wanneer | bezorgen | tot ze zijn bezorgd, uiterlijk rond 30 dagen |
 | Codes uit e-mails, als hash, met het e-mailadres | controleren of het adres van jou is | 15 minuten geldig, daarna binnen een dag of twee gewist |

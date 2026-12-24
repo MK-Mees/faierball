@@ -3,7 +3,7 @@ const path = require('path');
 
 function fakeServer() {
   const s = { friendships: [], devices: [], mail: [], photos: {}, profiles: {}, seen: [], last: {}, n: 0 };
-  // The open connection: set s.live to true to offer it. `s.sockets` are the apps that are connected.
+  // The open connection: set s.live to true (or an address) to offer it. `s.sockets` are the apps that are connected.
   s.live = false;
   s.sockets = [];
   s.Socket = class {
@@ -13,7 +13,8 @@ function fakeServer() {
     close() { s.sockets = s.sockets.filter((x) => x !== this); }
     lost() { this.close(); this.onclose(); }
   };
-  const news = (...users) => { for (const x of s.sockets) if (users.some((u) => x.channel?.startsWith('private-' + u + '-'))) setTimeout(() => x.say('news')); };
+  const tell = (event, data, ...users) => { for (const x of s.sockets) if (users.some((u) => x.channel?.startsWith('private-' + u + '-'))) setTimeout(() => x.say(event, data)); };
+  const news = (...users) => tell('news', {}, ...users);
   const channels = new Map();
   const channelOf = (who) => { if (!channels.has(who.session)) channels.set(who.session, `private-${who.user}-${channels.size}`); return channels.get(who.session); };
   /** `who`: { user, session }. Returns [status, data]. */
@@ -29,7 +30,7 @@ function fakeServer() {
       const v = url.includes('v=2') ? 2 : 1;
       if (device) device.v = v;
       return [200, {
-        live: s.live && device ? { url: 'wss://ws.test:443', key: 'k', channel: channelOf(who) } : null,
+        live: s.live && device ? { url: s.live === true ? 'wss://ws.test:443' : s.live, key: 'k', channel: channelOf(who) } : null,
         device: device?.key || null, devices: keys(who.user),
         friends: s.friendships.filter((x) => x.from === who.user || x.to === who.user).map((x) => ({
           id: x.id, username: other(x), icon: 'robot', status: x.ok ? 'friends' : x.from === who.user ? 'outgoing' : 'incoming', devices: x.ok ? keys(other(x)) : [],
@@ -49,6 +50,7 @@ function fakeServer() {
       if (!p || (url.endsWith('/photo') && !p.face)) return [404, {}];
       return [200, url.endsWith('/photo') ? { body: p.face } : { profile: { ...p, face: undefined } }];
     }
+    if (url.endsWith('/typing')) { if (!f?.ok) return [404, {}]; s.typed = (s.typed || 0) + 1; tell('typing', { friend: f.id }, other(f)); return [204]; }
     if (url.endsWith('/accept')) { f.ok = true; return [204]; }
     if (method === 'DELETE' || url.endsWith('/decline')) { s.friendships = s.friendships.filter((x) => x !== f); return [204]; }
     if (url === '/photos') { if (!f?.ok) return [404, {}]; const id = 'P'.padEnd(26, '0').slice(0, 20) + String(++s.n).padStart(6, '0'); s.photos[id] = d.body; return [201, { id }]; }

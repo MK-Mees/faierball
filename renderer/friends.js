@@ -30,6 +30,7 @@
   const date = (t) => new Date(t).toLocaleDateString(lang(), { weekday: 'long', day: 'numeric', month: 'long' });
   /** "online", or when they last were; nothing if we don't know. */
   function presence(p) {
+    if (p.typing) return tr('typing…');
     if (p.status !== 'friends' || (!p.online && !p.seen)) return '';
     if (p.online) return tr('online');
     const ago = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(p.seen).setHours(0, 0, 0, 0)) / 86400e3);
@@ -42,6 +43,8 @@
     away: tr('Your friend isn\'t logged in on any device now, so messages can\'t be delivered.'),
   }[r.reason] || tr('The fAIerball server can\'t be reached. Try again later.');
 
+  const dots = make('div', 'fr-msg fr-dots'); // someone is typing
+  dots.append(make('i'), make('i'), make('i'));
   const preview = (l) => (l.photo ? '📷 ' + (l.text || tr('Photo')) : l.text);
 
   // ---------- The list ----------
@@ -175,8 +178,9 @@
     $('#fr-code').textContent = t?.code || '';
     form.hidden = p.status !== 'friends';
     const now = JSON.stringify([id, lang(), t?.items]);
-    if (now === drawn) return;
+    if (now === drawn && dots.isConnected === !!p.typing) return;
     const bottom = !drawn.startsWith(`["${id}"`) || log.scrollHeight - log.scrollTop - log.clientHeight < 60 || t?.items.at(-1)?.state === 'sending';
+    if (now === drawn) { if (p.typing) log.append(dots); else dots.remove(); if (bottom) log.scrollTop = log.scrollHeight; return; }
     drawn = now;
     const parts = [make('div', 'fr-sys', tr('🔒 End-to-end encrypted: only you and {name} can read this.', { name: p.username }))];
     let last = '';
@@ -184,7 +188,8 @@
       if (day(m.at) !== last) { last = day(m.at); parts.push(make('div', 'fr-day', date(m.at))); }
       parts.push(bubble(m, id));
     }
-    log.replaceChildren(...parts);
+    dots.title = tr('typing…');
+    log.replaceChildren(...parts, ...(p.typing ? [dots] : []));
     if (bottom) log.scrollTop = log.scrollHeight;
   }
 
@@ -331,6 +336,7 @@
   strip.querySelector('button').addEventListener('click', () => { setPhoto(null); input.focus(); });
 
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); } });
+  input.addEventListener('input', () => { if (openId && input.value.trim()) api.friends('typing', { id: openId }); });
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const text = input.value;

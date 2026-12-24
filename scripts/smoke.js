@@ -55,6 +55,26 @@ const site = require('http').createServer((req, res) => {
 
 const { fakeServer, client } = require('./fake-friends');
 const chatServer = fakeServer();
+/** Text frames of a WebSocket, just enough for the open connection of the app. */
+function socket(req, s) {
+  s.on('error', () => {});
+  s.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ' + require('crypto').createHash('sha1').update(req.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64') + '\r\n\r\n');
+  const app = new chatServer.Socket(req.url);
+  app.onmessage = ({ data }) => { const b = Buffer.from(data); s.write(Buffer.concat([b.length < 126 ? Buffer.from([0x81, b.length]) : Buffer.from([0x81, 126, b.length >> 8, b.length & 255]), b])); };
+  app.onclose = () => s.destroy();
+  s.on('close', () => app.close());
+  s.on('data', (d) => {
+    while (d.length >= 6) {
+      const long = (d[1] & 127) === 126;
+      const n = long ? d.readUInt16BE(2) : d[1] & 127;
+      const at = long ? 4 : 2;
+      const text = d.subarray(at + 4, at + 4 + n).map((x, i) => x ^ d[at + (i % 4)]);
+      if ((d[0] & 15) === 8) { s.end(Buffer.from([0x88, 0])); return; } // the app closes it
+      if ((d[0] & 15) === 1) app.send(text.toString());
+      d = d.subarray(at + 4 + n);
+    }
+  });
+}
 // The account server: one name is taken, everything else is fine
 let member = null;
 const ago = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((x) => String(x).padStart(2, '0')).join('-'); };
@@ -77,7 +97,7 @@ const server = require('http').createServer(async (req, res) => {
     return send(201, { token: 'fball_secret', account: member });
   }
   if (req.headers.authorization !== 'Bearer fball_secret' || !member) return send(401, {});
-  if (/^\/v1\/(sync|device|friends|messages|photos)/.test(req.url)) return send(...chatServer.handle({ user: member.username, session: 'app' }, req.method, req.url.slice(3), d));
+  if (/^\/v1\/(sync|device|friends|messages|photos|broadcasting)/.test(req.url)) return send(...chatServer.handle({ user: member.username, session: 'app' }, req.method, req.url.slice(3), d));
   if (req.url === '/v1/profile/photo') {
     if (req.method === 'GET') return send(200, { body: profileFace });
     profileFace = d.body;
@@ -101,6 +121,7 @@ fs.mkdirSync(path.join(tmp, 'claude', 'projects', 'x'), { recursive: true });
 fs.writeFileSync(path.join(tmp, 'claude', 'projects', 'x', 'a.jsonl'), JSON.stringify({ type: 'assistant', message: { id: 'm', usage: { input_tokens: 1000, output_tokens: 234567 } } }) + '\n');
 const env = { ...process.env, CLAUDE_CONFIG_DIR: path.join(tmp, 'claude'), PATH: bin + path.delimiter + process.env.PATH };
 delete env.ELECTRON_RUN_AS_NODE;
+server.on('upgrade', socket);
 server.listen(PORT + 1, '127.0.0.1');
 env.FAIERBALL_API = `http://127.0.0.1:${PORT + 1}`;
 const app = spawn(built || require('electron'), [...(built ? [] : [repo]), `--remote-debugging-port=${PORT}`, `--user-data-dir=${profile}`], { env, stdio: 'inherit' });
@@ -235,6 +256,23 @@ const answers = async (what, n) => {
     kim.do('watch', { id: chat, focused: true });
     await sleep(300);
     await until('and has read it', async () => { await js(`api.friends('watch', { id: '${chat}', focused: true })`); return js(`!!document.querySelector('.fr-msg.own .fr-tick.read')`); });
+    // over an open connection
+    chatServer.live = `ws://127.0.0.1:${PORT + 1}`;
+    await kim.sync();
+    await js(`api.friends('watch', { id: '${chat}', focused: true })`);
+    await until('the app has an open connection', () => chatServer.sockets.filter((x) => x.channel).length === 2);
+    await sleep(1100);
+    await kim.sync();
+    kim.do('typing', { id: chat });
+    await until('you see that Kim is typing', () => js(`document.querySelectorAll('#fr-log > .fr-dots:last-child i').length === 3 && document.querySelector('#fr-title .fr-when').textContent === 'aan het typen…'`));
+    await keep('smoke-typing.png');
+    await js(`(() => { const t = document.querySelector('#fr-form textarea'); t.value = 'H'; t.dispatchEvent(new InputEvent('input', { bubbles: true })); })()`);
+    await until('and Kim sees it of you', () => kim.state.people.find((x) => x.id === chat).typing);
+    await until('it goes away', () => js(`!document.querySelector('.fr-dots')`));
+    await js(`document.querySelector('#fr-form textarea').value = ''`);
+    chatServer.live = false;
+    await kim.sync();
+    await js(`api.friends('watch', { id: '${chat}', focused: true })`);
     await press('#fr-emoji-btn');
     await js(`(() => { const t = document.querySelector('#fr-form textarea'); t.value = 'ab'; t.setSelectionRange(1, 1); [...document.querySelectorAll('#fr-emoji button')].find((b) => b.textContent === '🍟').click(); })()`);
     if ((await js(`document.querySelector('#fr-form textarea').value`)) !== 'a🍟b') throw new Error('the emoji is not at the cursor');
