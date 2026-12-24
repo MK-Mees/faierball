@@ -48,6 +48,8 @@ contextBridge.exposeInMainWorld('api', {
   projectOpen: (dir) => ipcRenderer.invoke('project:open', dir),
   hasLaravel: () => ipcRenderer.invoke('project:hasLaravel'),
   projectCheck: (name) => ipcRenderer.invoke('project:check', name),
+  repoList: () => ipcRenderer.invoke('repos:list'),
+  repoGet: (full) => ipcRenderer.invoke('repos:get', full),
   projectCreate: (name, git) => ipcRenderer.invoke('project:create', name, git),
   gitStatus: (dir) => ipcRenderer.invoke('git:status', dir),
   gitFetch: (dir) => ipcRenderer.invoke('git:fetch', dir),

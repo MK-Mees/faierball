@@ -24,7 +24,7 @@
 - **All your agents at a glance.** Each block shows what Claude is doing in that project: which file or command, for how long, and which agents are helping. Projects that need you are on top; click one or press `F4` to go there.
 - **Continue where you left off.** On startup your tabs are open again and Claude picks up the same conversation.
 - **View changes.** See which files in a project changed since the last commit, with their diffs.
-- **New project** from the project tree: empty or with the Laravel installer.
+- **New project** from the project tree: empty, with the Laravel installer, or from GitHub: pick one of your repositories, or one of your organisations, and it is put in your projects folder.
 - **Laravel Herd.** Open your `.test` site, run `migrate` or start `npm run dev` with one click.
 - **Live preview.** **◱ Preview** shows your site at the bottom of the right panel: clickable, in desktop size or narrow, zoomable with `Ctrl`+scroll, and reloaded when Claude is done. Herd sites are found automatically; for other projects you type the address.
 - **`.env` and other files** can be edited in a simple editor (Ctrl+S to save).

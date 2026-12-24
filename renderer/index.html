@@ -214,12 +214,18 @@
         <button type="button" class="close" data-np-close title="Close (Esc)">✕</button>
       </div>
       <div class="modal-body">
-        <label>Name
-          <input name="name" spellcheck="false" placeholder="my-project" />
-        </label>
         <div class="np-types">
           <label class="check"><input type="radio" name="type" value="empty" checked /> Empty project</label>
           <label class="check" id="np-laravel"><input type="radio" name="type" value="laravel" /> Laravel</label>
+          <label class="check"><input type="radio" name="type" value="github" /> From GitHub</label>
+        </div>
+        <label id="np-name">Name
+          <input name="name" spellcheck="false" placeholder="my-project" />
+        </label>
+        <div id="np-github" hidden>
+          <input name="search" type="search" spellcheck="false" placeholder="Search…" aria-label="Search…" />
+          <div id="np-repos"></div>
+          <small class="muted">You get what is on GitHub. Work that hasn't been pushed and files such as .env stay on the other computer.</small>
         </div>
         <label class="check" id="np-git"><input type="checkbox" name="git" checked /> Create Git repository</label>
         <small id="np-hint" hidden>The Laravel installer opens in a terminal and asks you a few questions there.</small>
@@ -228,7 +234,7 @@
       <div class="modal-foot">
         <span class="spacer"></span>
         <button type="button" data-np-close class="ghost">Cancel</button>
-        <button type="submit" class="primary">Create</button>
+        <button type="submit" class="primary" id="np-create">Create</button>
       </div>
     </form>
   </div>

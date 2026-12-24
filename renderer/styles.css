@@ -514,7 +514,20 @@ button.danger { background: color-mix(in srgb, var(--red) 25%, var(--line)); }
 #newproj-btn { width: 100%; padding: 8px 12px; }
 .checks { display: flex; flex-direction: column; }
 .np-box { width: 440px; }
-.np-types { display: flex; gap: 20px; }
+.np-types { display: flex; flex-wrap: wrap; gap: 8px 20px; }
+.np-box:has(#np-github:not([hidden])) { width: 560px; }
+#np-github { display: flex; flex-direction: column; gap: 10px; }
+#np-github[hidden] { display: none; }
+#np-repos { display: flex; flex-direction: column; height: min(46vh, 380px); overflow: auto; border: 1px solid var(--line); border-radius: 6px; padding: 4px; }
+#np-repos h4 { margin: 8px 6px 3px; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+#np-repos > p { margin: auto; padding: 16px; text-align: center; }
+.np-repo { display: flex; align-items: center; gap: 10px; padding: 6px; border-radius: 5px; }
+.np-repo:hover { background: var(--hover); }
+.np-repo > span { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.np-repo b, .np-repo small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.np-repo b { font-size: 13px; font-weight: 600; }
+.np-repo small { font-size: 11.5px; color: var(--muted); }
+.np-repo button { flex-shrink: 0; padding: 4px 11px; font-size: 12.5px; }
 .modal-body label.check { flex-direction: row; font-size: 13px; color: var(--fg); }
 .modal-body input[type=radio] { width: 15px; padding: 0; }
 

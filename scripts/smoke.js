@@ -124,7 +124,17 @@ delete env.ELECTRON_RUN_AS_NODE;
 server.on('upgrade', socket);
 server.listen(PORT + 1, '127.0.0.1');
 env.FAIERBALL_API = `http://127.0.0.1:${PORT + 1}`;
-const app = spawn(built || require('electron'), [...(built ? [] : [repo]), `--remote-debugging-port=${PORT}`, `--user-data-dir=${profile}`], { env, stdio: 'inherit' });
+// GitHub has three projects; the one of the team can be fetched (only when not built: an installed app takes no --require)
+const stub = path.join(bin, 'github.js');
+fs.writeFileSync(stub, `
+const cp = require('child_process');
+const real = { execFile: cp.execFile, fetch: globalThis.fetch };
+cp.execFile = (file, args, ...rest) => (file === 'gh' && args.join() === 'auth,token' ? rest.at(-1)(null, 'fake', '') : real.execFile(file, args, ...rest));
+const repo = (owner, name, more) => ({ full_name: owner + '/' + name, name, owner: { login: owner }, description: 'Over ' + name, private: true, pushed_at: '', ...more });
+globalThis.fetch = async (url, o) => (String(url).startsWith('https://api.github.com/user/repos') ? Response.json([repo('Team', 'gedeeld'), repo('Mees', 'hobby', { private: false }), repo('Team', 'weg', { archived: true }), repo('Team', 'bestaatniet')]) : real.fetch(url, o));
+`);
+Object.assign(env, { GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: `url.${remote}.insteadOf`, GIT_CONFIG_VALUE_0: 'https://github.com/Team/gedeeld.git', GIT_CONFIG_KEY_1: `url.${path.join(tmp, 'nothing')}.insteadOf`, GIT_CONFIG_VALUE_1: 'https://github.com/Team/bestaatniet.git' });
+const app = spawn(built || require('electron'), [...(built ? [] : ['-r', stub, repo]), `--remote-debugging-port=${PORT}`, `--user-data-dir=${profile}`, '--disable-features=CalculateNativeWinOcclusion'], { env, stdio: 'inherit' }); // it must not pause when another window covers it
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(what, fn, ms = 12000) {
@@ -639,6 +649,29 @@ const answers = async (what, n) => {
     await pull();
     await until('diverged is refused', flashes('allebei nieuwe commits'));
     await until('shows what is left to pull', () => js(`/nog te pullen: 1/.test(document.querySelector('#chg-head').innerText)`));
+    // a project from GitHub
+    if (!built) {
+      const repoRow = (name) => `[...document.querySelectorAll('.np-repo')].find((r) => r.querySelector('b').textContent.includes('${name}'))`;
+      await js(`document.querySelector('#newproj-btn').click()`);
+      await js(`document.querySelector('#newproj-form [value=github]').click()`);
+      await until('your projects on GitHub are listed per owner', () => js(`[...document.querySelectorAll('#np-repos h4')].map((h) => h.textContent).join() === 'Team,Mees' && document.querySelectorAll('.np-repo').length === 3 && !document.querySelector('#np-create').getClientRects().length`));
+      await keep('smoke-github.png');
+      await js(`(() => { const s = document.querySelector('#newproj-form').elements.search; s.value = 'over HOB'; s.dispatchEvent(new Event('input')); })()`);
+      await until('you can search', () => js(`document.querySelectorAll('.np-repo').length === 1 && !!${repoRow('hobby')}`));
+      await js(`(() => { const s = document.querySelector('#newproj-form').elements.search; s.value = ''; s.dispatchEvent(new Event('input')); })()`);
+      await js(`${repoRow('bestaatniet')}.querySelector('button').click()`);
+      await until('you hear it when it fails', () => js(`document.querySelector('#np-error').textContent !== '' && !${repoRow('bestaatniet')}.querySelector('button').disabled`));
+      if (fs.existsSync(path.join(root, 'bestaatniet'))) throw new Error('half a project stays behind');
+      await js(`${repoRow('gedeeld')}.querySelector('button').click()`);
+      await until('and it is on this computer', () => js(`${repoRow('gedeeld')}.querySelector('button').textContent === 'Openen' && visible.some((n) => n.name === 'gedeeld')`));
+      if (!/^3/.test(fs.readFileSync(path.join(root, 'gedeeld', 'a.txt'), 'utf8'))) throw new Error('the files are not there');
+      if (!execFileSync('git', ['-C', path.join(root, 'gedeeld'), 'config', '--get-all', 'credential.https://github.com.helper'], { encoding: 'utf8' }).includes('gh auth git-credential')) throw new Error('pushing would ask for a password');
+      await js(`document.querySelector('#newproj-form [value=empty]').click()`);
+      await js(`document.querySelector('#newproj-form [value=github]').click()`);
+      await until('the list knows that it is here', () => js(`${repoRow('gedeeld')}?.querySelector('button').textContent === 'Openen' && ${repoRow('hobby')}.querySelector('button').textContent === 'Ophalen'`));
+      await js(`${repoRow('gedeeld')}.querySelector('button').click()`);
+      await until('and opens it', () => js(`document.querySelector('#newproj').hidden && issuesPanel.project()?.endsWith('gedeeld')`));
+    }
     await shot();
     if (isMac) await until('labels use Mac keys', () => js(`document.querySelector('#settings-btn').title.includes('⌘,')`));
     if (isMac) await until('claude is found on the PATH', async () => (await js('api.setupCheck()')).claude.ok);

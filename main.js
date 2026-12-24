@@ -11,6 +11,7 @@ const about = require('./lib/about');
 const account = require('./lib/account');
 const friends = require('./lib/friends');
 const tokens = require('./lib/tokens');
+const repos = require('./lib/repos');
 const macUpdate = require('./lib/mac-update');
 const preview = require('./lib/preview');
 const gitInfo = require('./lib/git');
@@ -369,6 +370,12 @@ ipcMain.handle('project:open', async (_e, dir) => {
 ipcMain.handle('project:hasLaravel', () => projects.hasLaravel());
 ipcMain.handle('project:check', (_e, name) => projects.checkName(settings.root, name));
 ipcMain.handle('project:create', (_e, name, withGit) => projects.create(settings.root, name, withGit));
+ipcMain.handle('repos:list', () => repos.list(settings.root, ghApi));
+ipcMain.handle('repos:get', async (_e, full) => {
+  const dir = await repos.get(settings.root, String(full));
+  repoCache.delete(dir);
+  return dir;
+});
 ipcMain.handle('git:status', (_e, dir) => (inside(dir) ? gitInfo.status(dir) : { repo: false }));
 ipcMain.handle('git:fetch', (_e, dir) => (inside(dir) ? gitInfo.fetch(dir) : null));
 ipcMain.handle('git:pull', (_e, dir) => {
