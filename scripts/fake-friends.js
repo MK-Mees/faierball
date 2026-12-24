@@ -2,7 +2,7 @@
 const path = require('path');
 
 function fakeServer() {
-  const s = { friendships: [], devices: [], mail: [], photos: {}, profiles: {}, seen: [], last: {}, n: 0 };
+  const s = { teams: [], friendships: [], devices: [], mail: [], photos: {}, profiles: {}, seen: [], last: {}, n: 0 };
   // The open connection: set s.live to true (or an address) to offer it. `s.sockets` are the apps that are connected.
   s.live = false;
   s.sockets = [];
@@ -17,6 +17,74 @@ function fakeServer() {
   const news = (...users) => tell('news', {}, ...users);
   const channels = new Map();
   const channelOf = (who) => { if (!channels.has(who.session)) channels.set(who.session, `private-${who.user}-${channels.size}`); return channels.get(who.session); };
+  // Teams, with the same rules as TeamController
+  const keysOf = (user) => s.devices.filter((x) => x.user === user).map((x) => x.key);
+  const give = (t, device, list) => { for (const e of list) if (t.members.some((m) => keysOf(m.user).includes(e.key)) && !t.keys[e.key]) t.keys[e.key] = { from: device.key, body: e.body }; };
+  const showTeam = (t, who, device) => {
+    const own = t.members.find((m) => m.user === who.user);
+    const { id, uid, version, generation, stale, body } = t;
+    return { id, uid, version, generation, stale, body, role: own.role, joined: own.joined, key: t.keys[device?.key] || null, members: t.members.map((m) => ({
+      id: m.id, me: m === own, username: m.user, icon: 'robot', role: m.role, joined: m.joined, devices: own.joined ? keysOf(m.user) : [], missing: own.joined ? keysOf(m.user).filter((k) => !t.keys[k]) : [], status: own.joined ? keysOf(m.user).filter((k) => t.status?.[k]).map((k) => ({ key: k, body: t.status[k] })) : [] })) };
+  };
+  function teams(who, method, url, d, device) {
+    const [, , id, what, mid] = url.split('/');
+    if (d.body) s.seen.push(d);
+    if (!id) {
+      const t = { id: 'T' + ++s.n, uid: d.uid, body: d.body, version: 1, generation: 1, stale: false, keys: {}, members: [{ id: 'M' + ++s.n, user: who.user, role: 'owner', joined: true }] };
+      s.teams.push(t);
+      give(t, device, d.envelopes);
+      news(who.user);
+      return [201, { id: t.id }];
+    }
+    const t = s.teams.find((x) => x.id === id);
+    const own = t?.members.find((m) => m.user === who.user);
+    if (!own || (!own.joined && what !== 'accept' && !(method === 'DELETE' && mid === own.id))) return [404, {}];
+    const all = t.members.map((m) => m.user);
+    const other = t.members.find((m) => m.id === mid);
+    const done = (status = 204, data = {}) => { news(...all, ...t.members.map((m) => m.user)); return [status, data]; };
+    if (what === 'accept') { own.joined = true; return done(); }
+    if (what === 'status') {
+      s.told = (s.told || 0) + 1;
+      t.status ||= {};
+      if (method === 'DELETE') delete t.status[device.key];
+      else if (d.body) t.status[device.key] = d.body;
+      else return t.status[device.key] ? [204] : [404, {}];
+      return done();
+    }
+    if (what === 'key') { delete t.keys[device.key]; return done(); }
+    if (what === 'keys') { if (d.generation !== t.generation) return [409, {}]; give(t, device, d.envelopes); return done(); }
+    if (what === 'rotate') {
+      if (own.role === 'member') return [403, {}];
+      if (d.version !== t.version) return [409, {}];
+      Object.assign(t, { body: d.body, version: t.version + 1, generation: t.generation + 1, stale: false, keys: {} });
+      give(t, device, d.envelopes);
+      return done(200, { version: t.version, generation: t.generation });
+    }
+    if (what === 'members' && method === 'POST') {
+      const f = s.friendships.find((x) => x.id === d.friend && x.ok);
+      if (own.role === 'member') return [403, {}];
+      if (d.generation !== t.generation) return [409, {}];
+      const user = f.from === who.user ? f.to : f.from;
+      if (all.includes(user)) return [422, { errors: { form: ['Zit er al in'] } }];
+      t.members.push({ id: 'M' + ++s.n, user, role: 'member', joined: false });
+      give(t, device, d.envelopes);
+      return done(201);
+    }
+    if (what === 'members' && method === 'PATCH') { if (own.role !== 'owner') return [403, {}]; other.role = d.role; return done(); }
+    if (what === 'members') {
+      if (other !== own && own.role === 'member') return [403, {}];
+      t.members = t.members.filter((m) => m !== other);
+      keysOf(other.user).forEach((k) => delete t.keys[k]);
+      t.stale = true;
+      if (other.role === 'owner' && t.members[0]) t.members[0].role = 'owner';
+      if (!t.members.length) s.teams = s.teams.filter((x) => x !== t);
+      return done();
+    }
+    if (method === 'DELETE') { if (own.role !== 'owner') return [403, {}]; s.teams = s.teams.filter((x) => x !== t); return done(); }
+    if (d.version !== t.version) return [409, {}];
+    Object.assign(t, { body: d.body, version: t.version + 1 });
+    return done(200, { version: t.version });
+  }
   /** `who`: { user, session }. Returns [status, data]. */
   s.handle = (who, method, url, d = {}) => {
     s.last[who.user] = Date.now();
@@ -25,12 +93,14 @@ function fakeServer() {
     const other = (f) => (f.from === who.user ? f.to : f.from);
     const f = s.friendships.find((x) => url.startsWith('/friends/' + x.id) || x.id === d.friend);
     if (url === '/broadcasting/auth') return d.channel_name === channelOf(who) ? [200, { auth: 'signed ' + d.channel_name }] : [403, {}];
+    if (url.startsWith('/teams') && !s.old) return teams(who, method, url, d, device);
     if (url.startsWith('/sync')) {
       s.syncs = (s.syncs || 0) + 1;
       const v = url.includes('v=2') ? 2 : 1;
       if (device) device.v = v;
       return [200, {
         live: s.live && device ? { url: s.live === true ? 'wss://ws.test:443' : s.live, key: 'k', channel: channelOf(who) } : null,
+        ...(url.includes('teams=1') && !s.old && { teams: s.teams.filter((t) => t.members.some((m) => m.user === who.user)).map((t) => showTeam(t, who, device)) }),
         device: device?.key || null, devices: keys(who.user),
         friends: s.friendships.filter((x) => x.from === who.user || x.to === who.user).map((x) => ({
           id: x.id, username: other(x), icon: 'robot', status: x.ok ? 'friends' : x.from === who.user ? 'outgoing' : 'incoming', devices: x.ok ? keys(other(x)) : [],
@@ -82,17 +152,17 @@ function fakeServer() {
 function client(s, user, dir, request = null) {
   const file = require.resolve('../lib/friends.js');
   delete require.cache[file];
-  const app = { friends: require(file), user, session: Symbol(user), news: [], came: [], offline: false, dir: path.join(dir) };
+  const app = { friends: require(file), user, session: Symbol(user), news: [], came: [], invited: [], offline: false, dir: path.join(dir) };
   const crypt = { isEncryptionAvailable: () => true, encryptString: (t) => Buffer.from(t), decryptString: (b) => b.toString() };
   app.start = () => app.friends.setup({
-    dir, crypt, live: { Socket: s?.Socket, wait: () => 50 }, onChange: (st) => { app.state = st; }, onMessage: (m) => app.news.push(m.username), onOnline: (m) => app.came.push(m.username),
+    dir, crypt, live: { Socket: s?.Socket, wait: () => 50 }, onChange: (st) => { app.state = st; }, onMessage: (m) => app.news.push(m.username), onOnline: (m) => app.came.push(m.username), onInvite: (t) => app.invited.push(t.name),
     account: {
       identity: () => 'test ' + user.toLowerCase(), state: () => ({ account: { username: user } }),
       request: request || (async (method, url, body) => {
         if (app.offline) return { ok: false, reason: 'offline', errors: {} };
         const [status, data] = s.handle(app, method, url, body && JSON.parse(JSON.stringify(body)));
         if (status < 300) return { ok: true, ...structuredClone(data) };
-        return { ok: false, reason: { 404: 'gone', 409: 'conflict', 422: 'invalid' }[status], errors: Object.fromEntries(Object.entries(data.errors || {}).map(([k, v]) => [k, v[0]])) };
+        return { ok: false, reason: { 403: 'forbidden', 404: 'gone', 409: 'conflict', 422: 'invalid' }[status], errors: Object.fromEntries(Object.entries(data.errors || {}).map(([k, v]) => [k, v[0]])) };
       }),
     },
   });

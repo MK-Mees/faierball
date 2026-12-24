@@ -97,7 +97,7 @@ const server = require('http').createServer(async (req, res) => {
     return send(201, { token: 'fball_secret', account: member });
   }
   if (req.headers.authorization !== 'Bearer fball_secret' || !member) return send(401, {});
-  if (/^\/v1\/(sync|device|friends|messages|photos|broadcasting)/.test(req.url)) return send(...chatServer.handle({ user: member.username, session: 'app' }, req.method, req.url.slice(3), d));
+  if (/^\/v1\/(sync|device|friends|teams|messages|photos|broadcasting)/.test(req.url)) return send(...chatServer.handle({ user: member.username, session: 'app' }, req.method, req.url.slice(3), d));
   if (req.url === '/v1/profile/photo') {
     if (req.method === 'GET') return send(200, { body: profileFace });
     profileFace = d.body;
@@ -129,9 +129,14 @@ const stub = path.join(bin, 'github.js');
 fs.writeFileSync(stub, `
 const cp = require('child_process');
 const real = { execFile: cp.execFile, fetch: globalThis.fetch };
-cp.execFile = (file, args, ...rest) => (file === 'gh' && args.join() === 'auth,token' ? rest.at(-1)(null, 'fake', '') : real.execFile(file, args, ...rest));
+cp.execFile = (file, args, ...rest) => (file === 'gh' && args.join() === 'auth,token' ? rest.at(-1)(null, 'fake', '')
+  : file === 'git' && args.includes('get-url') && args[1].endsWith('gedeeld') ? rest.at(-1)(null, 'https://github.com/Team/gedeeld.git', '') : real.execFile(file, args, ...rest));
 const repo = (owner, name, more) => ({ full_name: owner + '/' + name, name, owner: { login: owner }, description: 'Over ' + name, private: true, pushed_at: '', ...more });
-globalThis.fetch = async (url, o) => (String(url).startsWith('https://api.github.com/user/repos') ? Response.json([repo('Team', 'gedeeld'), repo('Mees', 'hobby', { private: false }), repo('Team', 'weg', { archived: true }), repo('Team', 'bestaatniet')]) : real.fetch(url, o));
+const issue = { number: 7, title: 'Inloggen', state: 'open', user: { login: 'kim' }, comments: 0, labels: [], assignees: [], created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z', html_url: 'https://github.com/Team/gedeeld/issues/7' };
+const given = [];
+globalThis.fetch = async (url, o) => (String(url).includes('/repos/Team/gedeeld/issues?') ? Response.json([issue])
+  : String(url).includes('/repos/Team/gedeeld/collaborators/') ? (o.method === 'PUT' ? (given.push(url), new Response(null, { status: 204 })) : new Response(given.length ? null : '{}', { status: given.length ? 204 : 404 }))
+  : String(url).startsWith('https://api.github.com/user/repos') ? Response.json([repo('Team', 'gedeeld'), repo('Mees', 'hobby', { private: false }), repo('Team', 'weg', { archived: true }), repo('Team', 'bestaatniet')]) : real.fetch(url, o));
 `);
 Object.assign(env, { GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: `url.${remote}.insteadOf`, GIT_CONFIG_VALUE_0: 'https://github.com/Team/gedeeld.git', GIT_CONFIG_KEY_1: `url.${path.join(tmp, 'nothing')}.insteadOf`, GIT_CONFIG_VALUE_1: 'https://github.com/Team/bestaatniet.git' });
 const app = spawn(built || require('electron'), [...(built ? [] : ['-r', stub, repo]), `--remote-debugging-port=${PORT}`, `--user-data-dir=${profile}`, '--disable-features=CalculateNativeWinOcclusion'], { env, stdio: 'inherit' }); // it must not pause when another window covers it
@@ -226,7 +231,7 @@ const answers = async (what, n) => {
     // the menu above your name
     const key = (k) => js(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: '${k}', bubbles: true, cancelable: true }))`);
     await press('#account-btn');
-    await until('your name opens a menu', () => js(`document.querySelectorAll('#me-menu button:not([hidden])').length === 3 && document.activeElement.id === 'account-open'`));
+    await until('your name opens a menu', () => js(`document.querySelectorAll('#me-menu button:not([hidden])').length === 4 && document.activeElement.id === 'account-open'`));
     await keep('smoke-menu.png');
     await key('ArrowUp');
     if ((await js('document.activeElement.id')) !== 'settings-btn') throw new Error('the arrow keys do not work in the menu');
@@ -363,6 +368,102 @@ const answers = async (what, n) => {
       await press('#msg-close');
     } else console.log('- no focus: pop-up for coming online not checked');
     // managing the account
+    // teams
+    const kimsFriend = kim.state.people[0].id;
+    const kimsTeam = (await kim.do('teamCreate', { name: 'Frituurclub' })).id;
+    await kim.do('teamShare', { id: kimsTeam, repo: 'Team/gedeeld' });
+    await kim.do('teamInvite', { id: kimsTeam, friend: kimsFriend });
+    await js(`api.friends('watch', { id: 'x', focused: true })`);
+    await until('an invitation is counted', () => js(`document.querySelector('#teams-btn .fr-count')?.textContent === '1' && !document.querySelector('#me-count').hidden && !document.querySelector('.tree-group')`));
+    await js(`document.querySelector('#teams-btn').click()`);
+    const pressText = (text, box = '#teams-body') => js(`[...document.querySelectorAll('${box} button')].find((b) => b.textContent === '${text}').click()`);
+    await until('you see who invites you', () => js(`document.querySelector('.team-row.invited')?.textContent.includes('Kim nodigt je uit')`));
+    await pressText('Meedoen');
+    await until('the team is a group on the left', () => js(`[...document.querySelectorAll('.tree-group b')].map((b) => b.textContent).join() === 'Mijn projecten,Frituurclub' && document.querySelector('.tree-away')?.textContent === 'gedeeldOphalen'`));
+    await js(`document.querySelector('#teams-close').click()`);
+    await pressText('Ophalen', '.tree-away');
+    await until('a shared project comes with one click', () => js(`!document.querySelector('.tree-away') && [...treeEl.children].at(-1).querySelector('b').textContent === 'gedeeld' && visible.length === 3 && treeEl.children.length === 5`));
+    // who works on what
+    await js(`window.teams.reveal(rootNodes.find((n) => n.name === 'gedeeld').path)`);
+    await js(`setFocus('tree')`);
+    await js(`document.dispatchEvent(new Event('ctxchange'))`);
+    await until('the panel follows', () => js(`issuesPanel.project()?.endsWith('gedeeld')`));
+    await js(`document.querySelector('[data-kind=together]').click()`);
+    await until('nobody else is working on it', () => js(`document.querySelector('#together').textContent.includes('niemand anders')`));
+    fs.appendFileSync(path.join(root, 'gedeeld', 'a.txt'), 'mine\n');
+    await js(`openTerminal(issuesPanel.project())`);
+    await until('Claude is open there', () => js(`tabs.some((t) => t.project.endsWith('gedeeld') && t.status === 'busy')`));
+    await js(`document.dispatchEvent(new Event('claudedone'))`);
+    await until('Kim hears what you do', async () => { await kim.sync(); const w = kim.state.teams[0].work[0]; return w?.files.join() === 'a.txt' && w.branch === 'main' && w.claude === 'busy'; });
+    const fileHook = async () => (await (await fetch(fs.readFileSync(path.join(bin, 'gedeeld.url'), 'utf8'), { method: 'POST', body: JSON.stringify({ hook_event_name: 'PreToolUse', session_id: 's', cwd: path.join(root, 'gedeeld'), tool_name: 'Edit', tool_use_id: 'z', tool_input: { file_path: path.join(root, 'gedeeld', 'A.txt') } }) })).json()).hookSpecificOutput?.additionalContext || '';
+    if (await fileHook()) throw new Error('a warning without a reason');
+    await kim.do('teamStatus', { id: kimsTeam, projects: [{ repo: 'Team/gedeeld', branch: '7-inloggen', issue: 7, title: 'Inloggen', files: ['a.txt', 'app/Login.php'], claude: 'waiting' }] });
+    await js(`api.friends('watch', { id: 'x', focused: true })`);
+    await until('you see what Kim does, and the same file', () => js(`(() => { const t = document.querySelector('#together').innerText; return ['Kim', '#7 Inloggen', '7-inloggen', 'wacht op antwoord', 'allebei in dit bestand', 'Login.php'].every((x) => t.includes(x)) && document.querySelector('#cnt-together.warn')?.textContent === '1' && [...document.querySelectorAll('.tree-group small')].some((x) => x.textContent.includes('🟢 1')); })()`));
+    if (!(await fileHook()).includes('Kim')) throw new Error('Claude does not hear it');
+    if (await fileHook()) throw new Error('Claude hears it twice');
+    await js(`document.querySelector('#friends').style.visibility = 'hidden'`);
+    await keep('smoke-together.png');
+    await js(`document.querySelector('#friends').style.visibility = ''`);
+    if (!built) {
+      await js(`issuesPanel.switchKind('issues')`);
+      await until('the issue says who works on it', () => js(`document.querySelector('.iss-who')?.textContent.includes('Kim')`));
+      await js(`issuesPanel.switchKind('together')`);
+      chatServer.profiles.Kim.github = 'kim-gh';
+      await js(`document.querySelector('.tg-person button').click()`);
+      await until('access is asked for first', () => js(`!document.querySelector('#ask').hidden && document.querySelector('#ask-body').textContent.includes('@kim-gh')`));
+      await js(`document.querySelector('#ask-ok').click()`);
+      await until('and given', () => js(`document.querySelector('#flash').textContent.includes('Kim heeft toegang')`));
+    }
+    await js(`document.querySelector('#together .check input').click()`);
+    await until('you can keep it to yourself', async () => { await kim.sync(); return kim.state.teams[0].work.length === 0; });
+    await js(`(() => { const s = document.querySelector('#together select'); s.value = [...s.options].find((o) => o.text === 'Sam').value; s.form.requestSubmit(); })()`);
+    await until('you can share with just one friend', () => js(`window.teams.all().some((t) => t.loose && t.projects.join() === 'Team/gedeeld' && t.members.length === 2)`));
+    await js(`(() => { const t = window.teams.all().find((x) => x.loose); return api.friends('teamDelete', { id: t.id }); })()`);
+    await js(`Promise.all(tabs.filter((t) => t.project.endsWith('gedeeld')).map((t) => closeTab(t, { skipConfirm: true })))`);
+    await js(`issuesPanel.switchKind('issues')`);
+    await js(`document.querySelector('#teams-btn').click()`);
+    await until('the window can make a team', () => js(`!!document.querySelector('#teams-body form')`));
+    await js(`(() => { const f = document.querySelector('#teams-body form'); f.elements.name.value = 'Eigen team'; f.requestSubmit(); })()`);
+    await until('and opens it', () => js(`document.querySelector('#teams-title').textContent === 'Eigen team' && !!document.querySelector('#teams-body [name=repo]') && !!document.querySelector('#teams-body [name=friend]')`));
+    await js(`(() => { const s = document.querySelector('#teams-body [name=repo]'); s.value = 'Team/gedeeld'; s.form.requestSubmit(); })()`);
+    await until('share a project', () => js(`document.querySelector('#teams-body').textContent.includes('gedeeldTeam') && !document.querySelector('#teams-body [name=repo]')`));
+    await js(`(() => { const s = document.querySelector('#teams-body [name=friend]'); s.value = s.options[1].value; s.form.requestSubmit(); })()`);
+    await until('invite a friend', () => js(`document.querySelector('#teams-body').textContent.includes('KimUitgenodigd')`));
+    await kim.sync();
+    if (!kim.invited.includes('Eigen team')) throw new Error('Kim did not get the invitation');
+    await kim.do('teamAccept', { id: kim.state.teams.at(-1).id });
+    await js(`api.friends('watch', { id: 'x', focused: true })`);
+    await until('and make them an admin', () => js(`!!document.querySelector('.team-row select')`));
+    await keep('smoke-team.png');
+    await js(`(() => { const s = document.querySelector('.team-row select'); s.value = 'admin'; s.dispatchEvent(new Event('change')); })()`);
+    await until('which is kept', () => js(`document.querySelector('.team-row select')?.value === 'admin' && !document.querySelector('.team-row select').disabled`));
+    if (chatServer.teams.at(-1).members[1].role !== 'admin') throw new Error('the server does not know the role');
+    if (/Frituurclub|Eigen team|gedeeld/.test(JSON.stringify([chatServer.teams, chatServer.seen]))) throw new Error('the server can read the team');
+    await js(`document.querySelector('#teams-close').click()`);
+    await js(`document.querySelector('#friends').style.visibility = 'hidden'`);
+    await keep('smoke-groups.png');
+    const foldGroup = (name) => js(`[...document.querySelectorAll('.tree-fold')].find((b) => b.textContent.includes('${name}')).click()`);
+    await foldGroup('Mijn projecten');
+    await foldGroup('Frituurclub');
+    await until('groups fold in, and still show that Claude is busy', () => js(`visible.length === 0 && !document.querySelector('.cook') && document.querySelectorAll('.tree-group').length === 3 && !!document.querySelector('.tree-group .mark.busy') && localStorage.getItem('folded').includes('T')`));
+    await keep('smoke-folded.png');
+    await js(`window.teams.reveal(rootNodes.find((n) => n.name === 'gedeeld').path)`);
+    await until('and unfold to show a project', () => js(`visible.length === 1 && visible[selIdx].name === 'gedeeld'`));
+    await foldGroup('Mijn projecten');
+    await until('or with a click', () => js(`document.querySelectorAll('.cook').length === 3`));
+    await js(`document.querySelector('#friends').style.visibility = ''`);
+    await js(`document.querySelector('#teams-btn').click()`);
+    for (const name of ['Eigen team', 'Frituurclub']) {
+      await js(`[...document.querySelectorAll('#teams-body button.team-row')].find((b) => b.textContent.includes('${name}')).click()`);
+      await pressText('Team verlaten');
+      await js(`document.querySelector('#ask-ok').click()`);
+      await until('you can leave ' + name, () => js(`document.querySelector('#teams-title').textContent === 'Teams' && !document.querySelector('#teams-body').textContent.includes('${name}')`));
+    }
+    await js(`document.querySelector('#teams-close').click()`);
+    fs.rmSync(path.join(root, 'gedeeld'), { recursive: true, force: true });
+    await js(`refreshTree()`);
+    await until('without teams there are no groups', () => js(`!document.querySelector('.tree-group') && treeEl.children.length === 2`));
     await js(`document.querySelector('#account-open').click()`);
     await until('your name and address are shown, not editable', () => js(`document.querySelector('#acc-name').textContent === 'Mees' && !document.querySelector('#acc-view').hidden`));
     await press('#acc-menu [data-pane=profile]');

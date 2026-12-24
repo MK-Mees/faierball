@@ -195,10 +195,11 @@
 
   function draw() {
     const waiting = st.people.reduce((n, p) => n + (p.status === 'incoming' ? 1 : p.unread), 0);
+    const all = waiting + (st.teams || []).filter((t) => !t.joined).length; // teams.js
     btn.hidden = !st.me;
     btn.replaceChildren(tr('👥 Friends'), ...(waiting ? [make('span', 'fr-count', String(waiting))] : []));
-    $('#me-count').hidden = !waiting; // also visible while the menu is closed
-    $('#me-count').textContent = waiting || '';
+    $('#me-count').hidden = !all; // also visible while the menu is closed
+    $('#me-count').textContent = all || '';
     if (!st.me) { close(false); forget(); return; }
     if (el.hidden) return;
     const chat = !!openId;

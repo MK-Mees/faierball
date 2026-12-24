@@ -252,12 +252,18 @@ function onFriendOnline({ id, username }) {
   if (win.isFocused()) win.webContents.send('friends:popup', id, 'online');
   else if (!toasts.has('friend ' + id)) friendToast(id, tr('🟢 {name} is online', { name: username }), tr('Click to say hello.'), true); // a message is more important
 }
-function friendToast(id, title, body, silent = false) {
+function onTeamInvite({ id }) {
+  if (!win || win.isDestroyed() || !settings.notify) return;
+  if (win.isFocused()) { win.webContents.send('teams:invite', false); return; }
+  win.flashFrame(true);
+  friendToast(id, tr('🧑‍🍳 You are invited to a team'), tr('Click to see it.'), false, () => win?.webContents.send('teams:invite', true));
+}
+function friendToast(id, title, body, silent = false, open = () => win?.webContents.send('friends:open', id)) {
   if (!Notification.isSupported()) return;
   const key = 'friend ' + id;
   dropToast(key);
   const n = new Notification({ title, body, silent, ...(isMac ? {} : { icon: path.join(__dirname, 'build', 'icon.png') }) });
-  n.on('click', () => { toasts.delete(key); toFront(); win?.webContents.send('friends:open', id); });
+  n.on('click', () => { toasts.delete(key); toFront(); open(); });
   toasts.set(key, n);
   n.show();
 }
@@ -371,11 +377,14 @@ ipcMain.handle('project:hasLaravel', () => projects.hasLaravel());
 ipcMain.handle('project:check', (_e, name) => projects.checkName(settings.root, name));
 ipcMain.handle('project:create', (_e, name, withGit) => projects.create(settings.root, name, withGit));
 ipcMain.handle('repos:list', () => repos.list(settings.root, ghApi));
+ipcMain.handle('repos:local', async () => Object.fromEntries(await repos.local(settings.root)));
 ipcMain.handle('repos:get', async (_e, full) => {
+  await repos.accept(String(full), ghApi, ghSend).catch(() => {});
   const dir = await repos.get(settings.root, String(full));
   repoCache.delete(dir);
   return dir;
 });
+ipcMain.handle('git:work', (_e, dir) => (inside(dir) ? gitInfo.work(dir) : null));
 ipcMain.handle('git:status', (_e, dir) => (inside(dir) ? gitInfo.status(dir) : { repo: false }));
 ipcMain.handle('git:fetch', (_e, dir) => (inside(dir) ? gitInfo.fetch(dir) : null));
 ipcMain.handle('git:pull', (_e, dir) => {
@@ -479,6 +488,43 @@ async function ghApi(apiPath) {
 async function ghSend(method, apiPath, body) {
   const r = await fetch('https://api.github.com/' + apiPath, { method, headers: await ghHeaders(), body: body && JSON.stringify(body) });
   if (!r.ok) throw await ghError(r);
+}
+
+const LOGIN = /^[a-z\d](?:[a-z\d-]{0,38})$/i;
+/** Can this person reach the code? */
+ipcMain.handle('gh:access', async (_e, full, login) => {
+  if (!/^[\w.-]+\/[\w.-]+$/.test(full) || !LOGIN.test(login)) throw new Error(tr('Invalid repo'));
+  const r = await fetch(`https://api.github.com/repos/${full}/collaborators/${login}`, { headers: await ghHeaders() });
+  if (r.status === 204) return true;
+  if (r.status === 404) return false;
+  if (r.status === 403) throw new Error(tr('Only an admin of {repo} on GitHub can give access. Ask them.', { repo: full }));
+  throw await ghError(r);
+});
+ipcMain.handle('gh:give', async (_e, full, login) => {
+  if (!/^[\w.-]+\/[\w.-]+$/.test(full) || !LOGIN.test(login)) throw new Error(tr('Invalid repo'));
+  try { await ghSend('PUT', `repos/${full}/collaborators/${login}`, { permission: 'push' }); } catch (e) {
+    throw /GitHub (403|404)/.test(e.message) ? new Error(tr('Only an admin of {repo} on GitHub can give access. Ask them.', { repo: full })) : e;
+  }
+});
+
+// Which files others are changing, per project: { folder: { file in lower case: [names] } }
+let teamFiles = {};
+const toldFiles = new Set();
+ipcMain.on('team:files', (_e, map) => { teamFiles = map && typeof map === 'object' ? map : {}; });
+/** Before Claude changes a file that someone else is changing too. Once per conversation. */
+function teamWarning(e) {
+  const file = e.tool_input?.file_path || e.tool_input?.notebook_path;
+  if (!file || !['Edit', 'MultiEdit', 'Write', 'NotebookEdit'].includes(e.tool_name)) return '';
+  for (const [dir, files] of Object.entries(teamFiles)) {
+    const rel = path.relative(dir, path.resolve(e.cwd || dir, file));
+    if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) continue;
+    const names = (files[rel.split(path.sep).join('/').toLowerCase()] || []).map((n) => String(n).replace(/[^\p{L}\p{N}_.-]/gu, '').slice(0, 20)).filter(Boolean);
+    const key = [e.session_id, rel, ...names].join('|');
+    if (!names.length || toldFiles.has(key)) return '';
+    toldFiles.add(key);
+    return `Note from fAIerball: ${names.join(' and ')}, who works on this project too, has also changed ${rel} and has not merged that yet. You may go on. Keep the change in this file small to avoid conflicts, and mention it to the user.`;
+  }
+  return '';
 }
 
 const repoCache = new Map(); // dir -> {owner, repo} | null
@@ -679,8 +725,8 @@ app.whenReady().then(async () => {
   fixToastShortcut();
   watchRoot();
   account.setup({ file: path.join(app.getPath('userData'), 'account'), crypt: safeStorage, fetch: (url, opts) => net.fetch(url, opts), lang, packaged: app.isPackaged });
-  friends.setup({ dir: app.getPath('userData'), crypt: safeStorage, account, onMessage: onFriendMessage, onOnline: onFriendOnline, onChange: (s) => { if (win && !win.isDestroyed()) win.webContents.send('friends', s); } });
-  await claudeHooks.start(app.getPath('userData'), onClaudeStatus, (id, a) => win?.webContents.send('claude:activity', id, a));
+  friends.setup({ dir: app.getPath('userData'), crypt: safeStorage, account, onMessage: onFriendMessage, onOnline: onFriendOnline, onInvite: onTeamInvite, onChange: (s) => { if (win && !win.isDestroyed()) win.webContents.send('friends', s); } });
+  await claudeHooks.start(app.getPath('userData'), onClaudeStatus, (id, a) => win?.webContents.send('claude:activity', id, a), teamWarning);
   setTimeout(shareTokens, 60e3);
   setInterval(shareTokens, 3600e3);
   const splash = settings.splash !== false && !process.env.FAIERBALL_NO_SPLASH ? playSplash() : Promise.resolve();

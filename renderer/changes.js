@@ -147,7 +147,7 @@
       case 'r': case 'R': refresh(); break;
       case 'p': case 'P': if (e.ctrlKey || e.metaKey) return; pull(); break;
       case 'ArrowLeft': window.issuesPanel.switchKind('pulls'); setFocus('issues'); break;
-      case 'ArrowRight': window.issuesPanel.switchKind('issues'); setFocus('issues'); break;
+      case 'ArrowRight': window.issuesPanel.switchKind('together'); setFocus('issues'); break;
       default: return;
     }
     e.preventDefault();

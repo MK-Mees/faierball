@@ -108,6 +108,7 @@ async function refreshTree() {
   };
   await loadChildren(null);
   await walk(rootNodes);
+  await window.teams?.scan();
   renderTree(selPath);
 }
 
@@ -194,7 +195,7 @@ function renderTree(keepPath = visible[selIdx]?.path) {
   }
   selIdx = Math.max(0, Math.min(selIdx, visible.length - 1));
   window.kitchen.placed(visible.filter((n) => n.depth === 0));
-  const rows = visible.map((n, i) => {
+  let rows = visible.map((n, i) => {
     if (n.project) {
       const card = window.kitchen.card(n);
       card.dataset.i = i;
@@ -212,6 +213,7 @@ function renderTree(keepPath = visible[selIdx]?.path) {
     row.querySelector('.name').textContent = n.name;
     return row;
   });
+  rows = window.teams?.group(visible, rows) || rows; // with the names of the teams in between
   // Blocks that stay where they are must not leave the page: that would restart their animation.
   const top = treeEl.scrollTop;
   const keep = new Set(rows);
@@ -241,7 +243,7 @@ async function toggle(node, open = !node.expanded) {
   renderTree(node.path);
   if (!open) return;
   const at = visible.indexOf(node);
-  const rows = treeEl.children;
+  const rows = treeEl.querySelectorAll('.row');
   for (let i = at + 1; i < visible.length && i < at + 60 && visible[i].depth > node.depth; i++) fadeIn(rows[i]);
 }
 
@@ -254,6 +256,7 @@ async function activate(node, ctrl) {
 }
 
 treeEl.addEventListener('keydown', async (e) => {
+  if (e.target !== treeEl) return; // a button of a team
   const n = visible[selIdx];
   const page = Math.max(1, Math.floor(treeEl.clientHeight / (treeEl.scrollHeight / Math.max(1, visible.length))) - 1);
   switch (e.key) {

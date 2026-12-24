@@ -205,7 +205,7 @@
       const at = (n) => { const i = shownOrder.indexOf(n.path); return i < 0 ? 1e4 : i; };
       list = list.map((n, i) => ({ n, i })).sort((a, b) => at(a.n) - at(b.n) || a.i - b.i).map((x) => x.n);
     }
-    return list;
+    return window.teams?.order(list) || list;
   }
   /** Called by renderTree() with what it is going to show. */
   function placed(nodes) {
@@ -228,6 +228,7 @@
     $('#next-waiting').hidden = !counts;
     if (order(rootNodes).some((n, i) => n.path !== shownOrder[i])) { renderTree(); return; }
     rootNodes.forEach((n) => { const e = cards.get(n.path); if (e) draw(n, e); });
+    window.teams?.marks();
   }
 
   function go(t) {

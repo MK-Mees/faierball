@@ -1,4 +1,4 @@
-/* global api, $, tr, ROOT, focusSide, refreshTree, visible, select, openTerminal, setFocus, flash */
+/* global api, $, tr, ROOT, focusSide, refreshTree, openTerminal, setFocus, flash */
 // New project dialog: an empty folder (optionally with git), a fresh Laravel app, or a project from GitHub.
 (() => {
   const el = $('#newproj');
@@ -64,8 +64,7 @@
   }
   function go(dir) {
     el.hidden = true;
-    const i = visible.findIndex((n) => n.path === dir);
-    if (i >= 0) select(i);
+    window.teams.reveal(dir);
     setFocus('tree');
   }
   f.elements.search.addEventListener('input', draw);
@@ -109,8 +108,7 @@
         const { dir, warning } = await api.projectCreate(name, f.elements.git.checked);
         el.hidden = true;
         await refreshTree();
-        const i = visible.findIndex((n) => n.path === dir);
-        if (i >= 0) select(i);
+        window.teams.reveal(dir);
         await openTerminal(dir);
         flash(warning || tr('{name} has been created 🔥', { name }));
       }

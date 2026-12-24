@@ -1,5 +1,6 @@
 // Tests the encryption and the conversations, without a window: npm run test:friends
 const assert = require('assert');
+const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -311,6 +312,138 @@ const ok = (what) => console.log('✓ ' + what);
   await again.sync();
   assert.equal(again.state.people[0].status, 'gone');
   ok('no longer friends: gone here, still readable for the other');
+
+  // teams: Ann (with a laptop), Kim and Bas
+  const w = fakeServer();
+  const [ann1, kim, bas] = ['Ann', 'Kim', 'Bas'].map((u) => client(w, u, dir()));
+  for (const c of [ann1, kim, bas]) { c.start(); await wait(20); }
+  for (const c of [kim, bas]) {
+    await ann1.do('add', { username: c.user });
+    await c.sync();
+    await c.do('accept', { id: c.state.people[0].id });
+  }
+  await ann1.sync();
+  const friendOf = (name) => ann1.state.people.find((p) => p.username === name).id;
+  const team = (c) => c.state.teams[0];
+  const T = (await ann1.do('teamCreate', { name: '  Geheim team ' })).id;
+  assert((await ann1.do('teamShare', { id: T, repo: 'Acme/webshop' })).ok);
+  assert.equal((await ann1.do('teamShare', { id: T, repo: '../x' })).reason, 'invalid');
+  assert((await ann1.do('teamInvite', { id: T, friend: friendOf('Kim') })).ok);
+  assert.equal((await ann1.do('teamInvite', { id: T, friend: friendOf('Kim') })).errors.form, 'Zit er al in');
+  await kim.sync();
+  await kim.sync();
+  assert.deepEqual([kim.invited, team(kim).joined, team(kim).name], [['Geheim team'], false, 'Geheim team']);
+  assert((await kim.do('teamAccept', { id: T })).ok);
+  assert.deepEqual([team(kim).joined, team(kim).projects, team(kim).members.length], [true, ['Acme/webshop'], 2]);
+  ok('a team: make it, share a project, invite and join');
+
+  // both change the list at the same time
+  const [x, y] = await Promise.all([ann1.do('teamShare', { id: T, repo: 'Acme/api' }), kim.do('teamShare', { id: T, repo: 'Acme/docs' })]);
+  assert(x.ok && y.ok);
+  await ann1.sync();
+  assert.deepEqual([...team(ann1).projects].sort(), ['Acme/api', 'Acme/docs', 'Acme/webshop']);
+  await kim.do('teamUnshare', { id: T, repo: 'acme/DOCS' });
+  await kim.do('teamRename', { id: T, name: 'Nieuw' });
+  await ann1.sync();
+  assert.deepEqual([team(ann1).name, team(ann1).projects.length], ['Nieuw', 2]);
+  assert(!JSON.stringify(w.seen).match(/Geheim|webshop|Nieuw/) && !JSON.stringify(w.teams).includes('Acme'));
+  ok('two changes at the same time are both kept, and the server can read nothing');
+
+  const laptop = client(w, 'Ann', dir());
+  laptop.start();
+  await wait(30);
+  assert.equal(team(laptop).locked, true);
+  await kim.sync(); // the first one whose app is open
+  await laptop.sync();
+  assert.deepEqual([team(laptop).locked, team(laptop).name, team(kim).fresh], [false, 'Nieuw', ['Ann']]);
+  kim.do('teamSeen', { id: T });
+  assert.deepEqual(team(kim).fresh, []);
+  // a key that can't be used is given back, and comes again from someone else
+  const third = client(w, 'Ann', dir());
+  third.start();
+  await wait(30);
+  const its = w.devices.at(-1).key;
+  w.teams[0].keys[its] = { from: w.devices[1].key, body: 'AAAA' };
+  await third.sync();
+  assert.equal(w.teams[0].keys[its], undefined);
+  await laptop.sync();
+  await third.sync();
+  assert.equal(team(third).name, 'Nieuw');
+  ok('a new computer gets the key from someone in the team');
+
+  // what everybody is working on
+  const work = { repo: 'Acme/webshop', branch: 'login', issue: 7, title: 'Inloggen', files: ['app/Login.php'], claude: 'busy' };
+  await kim.do('teamStatus', { id: T, projects: [work, { ...work, repo: 'Kim/prive' }] });
+  await ann1.sync();
+  assert.deepEqual(team(ann1).work, [{ ...work, member: team(ann1).members[1].id, username: 'Kim', icon: 'robot', me: false }]);
+  assert.deepEqual(team(kim).work, []);
+  assert(!JSON.stringify([w.teams, w.seen]).match(/Login|Inloggen|prive/));
+  const n1 = w.told;
+  await kim.do('teamStatus', { id: T, projects: [work] });
+  assert.equal(w.told, n1); // nothing new
+  const [kimKey, annKey] = [w.devices[1].key, w.devices[0].key];
+  w.teams[0].status[annKey] = w.teams[0].status[kimKey]; // passed off as Ann's
+  await kim.sync();
+  assert.deepEqual(team(kim).work, []);
+  delete w.teams[0].status[annKey];
+  ann1.offline = true;
+  await ann1.sync();
+  assert.deepEqual(team(ann1).work, []);
+  ann1.offline = false;
+  await kim.do('teamStatus', { id: T, projects: [] });
+  await ann1.sync();
+  assert.deepEqual([team(ann1).work, w.teams[0].status], [[], {}]);
+  await kim.do('teamStatus', { id: T, projects: [work] });
+  ok('you see what the others are working on, and the server does not');
+
+  // Kim is taken out: a new key, that she doesn't have
+  await ann1.do('teamInvite', { id: T, friend: friendOf('Bas') });
+  await bas.sync();
+  await bas.do('teamAccept', { id: T });
+  assert.equal((await bas.do('teamRemove', { id: T, member: team(bas).members.find((m) => m.username === 'Kim').id })).reason, 'forbidden');
+  const kims = JSON.parse(Buffer.from(fs.readFileSync(path.join(kim.dir, fs.readdirSync(kim.dir)[0]), 'utf8'), 'base64')).teams[T].key;
+  await ann1.do('teamRemove', { id: T, member: team(ann1).members.find((m) => m.username === 'Kim').id });
+  await ann1.sync();
+  await ann1.do('teamShare', { id: T, repo: 'Acme/secret' });
+  assert.deepEqual([w.teams[0].generation, w.teams[0].stale], [2, false]);
+  const raw = Buffer.from(w.teams[0].body, 'base64');
+  assert.throws(() => { const d = crypto.createDecipheriv('aes-256-gcm', Buffer.from(kims, 'base64'), raw.subarray(0, 12)).setAAD(Buffer.from('faierball team 1')).setAuthTag(raw.subarray(-16)); d.update(raw.subarray(12, -16)); d.final(); });
+  await kim.sync();
+  assert.deepEqual(kim.state.teams, []);
+  await bas.sync();
+  await laptop.sync();
+  assert.deepEqual([team(bas).projects.at(-1), team(laptop).projects.at(-1)], ['Acme/secret', 'Acme/secret']);
+  ok('someone who is taken out can not read along any more');
+
+  // a server that cheats: an older list, or another team under this name
+  await bas.do('teamStatus', { id: T, projects: [work] });
+  await ann1.sync();
+  assert.equal(team(ann1).work.length, 1); // with the new key; what Kim said before is gone
+  const good = { ...w.teams[0], keys: { ...w.teams[0].keys } };
+  Object.assign(w.teams[0], { generation: 1, version: 1 });
+  await bas.sync();
+  assert.equal(team(bas).projects.at(-1), 'Acme/secret');
+  Object.assign(w.teams[0], good, { uid: crypto.randomUUID(), generation: 9, version: 99 });
+  await bas.sync();
+  assert.equal(team(bas).locked, true);
+  assert.equal((await bas.do('teamShare', { id: T, repo: 'Acme/leak' })).reason, 'locked');
+  Object.assign(w.teams[0], good);
+  await bas.sync();
+  await bas.do('teamRemove', { id: T, member: team(bas).members.find((m) => m.me).id });
+  await ann1.sync();
+  await ann1.sync();
+  assert.equal(w.teams[0].generation, 3); // Bas left by himself
+  bas.offline = ann1.offline = true;
+  await ann1.sync();
+  assert.equal(team(ann1).name, 'Nieuw');
+  ann1.offline = false;
+  assert((await ann1.do('teamDelete', { id: T })).ok);
+  assert.deepEqual(ann1.state.teams, []);
+  w.old = true;
+  assert.equal((await ann1.do('teamCreate', { name: 'Te vroeg' })).reason, 'old');
+  await ann1.sync();
+  assert.deepEqual(ann1.state.teams, []);
+  ok('tricks are refused, leaving gives a new key, and teams work without a connection or with an older server');
   fs.rmSync(tmp, { recursive: true, force: true });
   console.log('All good.');
   process.exit();

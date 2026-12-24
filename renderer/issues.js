@@ -291,6 +291,7 @@
           ${it.state !== 'open' || it.isPR ? stateBadge(it) : ''}
           <span>${esc(it.user)} · ${ago(it.updated)}</span>
           ${it.comments ? `<span>💬 ${it.comments}</span>` : ''}
+          ${(window.together?.who(st.repo.full, it.number) || []).map((n) => `<span class="iss-who" title="${esc(tr('{name} is working on this', { name: n }))}">🧑‍🍳 ${esc(n)}</span>`).join('')}
           <span class="avs">${it.assignees.map((a) => avatar(a.avatar, 16)).join('')}</span>
           <button class="go" data-act="pick" title="${pickLabel(it)} (O)">▶</button>
         </div>
@@ -360,6 +361,7 @@
       ? tr('Review pull request #{number}: "{title}". Look at it with `gh pr view {number} --comments` and `gh pr diff {number}` and give a thorough review.')
       : (SETTINGS.issuePrompt || '')).replace(/\s*\r?\n\s*/g, ' ');
     const project = st.project;
+    if (!it.isPR) window.together?.picked(project, it);
     let t = findClaudeTab(project);
     if (!t) {
       await openTerminal(project);
@@ -421,7 +423,7 @@
       case 'g': case 'G': if (it) api.openExternal(it.url); break;
       case 'r': case 'R': loadList(); break;
       case '/': searchEl.focus(); break;
-      case 'ArrowLeft': case 'ArrowRight': switchKind(e.key === 'ArrowLeft' ? (st.kind === 'pulls' ? 'issues' : 'changes') : (st.kind === 'issues' ? 'pulls' : 'changes')); break;
+      case 'ArrowLeft': case 'ArrowRight': switchKind(KINDS.at((KINDS.indexOf(st.kind) + (e.key === 'ArrowLeft' ? -1 : 1)) % KINDS.length)); break;
       default: return;
     }
     e.preventDefault();
@@ -450,10 +452,13 @@
     if (mineEl.checked && !st.me) { try { st.me = await api.ghMe(); } catch {} }
     st.sel = 0; render();
   });
+  const KINDS = ['issues', 'pulls', 'changes', 'together'];
   function switchKind(kind) {
     st.kind = kind; st.sel = 0;
     panel.classList.toggle('changes', kind === 'changes');
     panel.querySelectorAll('.iss-kinds button').forEach((b) => b.classList.toggle('on', b.dataset.kind === kind));
+    panel.classList.toggle('together', kind === 'together');
+    if (kind === 'together') { window.together.render(); window.together.focus(); return; }
     if (kind === 'changes') { window.changesPanel.refresh(); window.changesPanel.focus(); return; }
     if (!detailEl.hidden) showList(); else { render(); fadeIn(listEl, 'none'); }
   }
@@ -506,8 +511,11 @@
     show: () => { if (panel.hidden) setVisible(true); },
     project: () => (panel.hidden ? null : st.project),
     kind: () => st.kind,
+    /** Someone started on an issue, or stopped. */
+    redraw: () => { if (!panel.hidden && st.loaded && detailEl.hidden && !listEl.matches(':hover')) render(); },
+    open: (number) => { switchKind('issues'); loadDetail(number); },
     switchKind,
-    focus: () => (st.kind === 'changes' ? window.changesPanel : detailEl.hidden ? listEl : detailEl).focus(),
+    focus: () => (st.kind === 'changes' ? window.changesPanel : st.kind === 'together' ? window.together : detailEl.hidden ? listEl : detailEl).focus(),
   };
 
   setVisible(localStorage.getItem('issuesOpen') !== '0');
