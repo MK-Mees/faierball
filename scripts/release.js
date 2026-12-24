@@ -54,5 +54,11 @@ try { out(`gh release view v${v} -R MK-Mees/faierball --json tagName`); } catch 
 if (exists) sh(`gh release upload v${v} ${files} --clobber -R MK-Mees/faierball`, { env });
 else sh(`gh release create v${v} ${files} --title "fAIerball ${v}" --generate-notes -R MK-Mees/faierball`, { env });
 console.log(`\n✓ v${v} staat online: https://github.com/MK-Mees/faierball/releases/tag/v${v}`);
-console.log('  De Mac-versie wordt nu door GitHub Actions gebouwd en komt er vanzelf bij: https://github.com/MK-Mees/faierball/actions');
+console.log('  De versie voor Intel-Macs wordt nu door GitHub Actions gebouwd en komt er vanzelf bij: https://github.com/MK-Mees/faierball/actions');
+console.log(`  Die voor Apple Silicon bouw je zelf, op een Mac met een M-chip:
+
+    git fetch --tags && git switch --detach v${v} && npm ci && npm run dist:mac -- --arm64
+    node scripts/test-mac-update.js dist/mac-arm64/fAIerball.app dist/fAIerball-${v}-arm64.dmg
+    gh release upload v${v} dist/fAIerball-${v}-arm64.dmg
+`);
 console.log('  Geïnstalleerde apps werken zichzelf bij bij de volgende start.');

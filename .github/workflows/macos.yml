@@ -1,5 +1,6 @@
-# Builds the macOS version. On a version tag (npm run release) the .dmg files are added to that GitHub release;
-# otherwise they can be downloaded from the workflow run.
+# Builds the macOS version for Intel. On a version tag (npm run release) the .dmg is added to that GitHub release;
+# otherwise it can be downloaded from the workflow run.
+# Apple Silicon is built by hand on an M1, because GitHub often has no machine free: scripts/release.js shows how.
 name: macOS
 
 on:
@@ -17,7 +18,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { arch: arm64, os: macos-latest, dir: mac-arm64 }
           - { arch: x64, os: macos-15-intel, dir: mac }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
