@@ -135,6 +135,7 @@
         </div>
         <div class="checks">
           <label class="check"><input name="notify" type="checkbox" /> Windows notification when Claude is done or waiting for you, or a friend sends a message</label>
+          <label class="check"><input name="notifyOnline" type="checkbox" /> Pop-up when a friend comes online</label>
           <label class="check"><input name="aboutApp" type="checkbox" /> Tell Claude about fAIerball, so it can point you to the right button</label>
           <label class="check"><input name="confirmLinks" type="checkbox" /> Ask before opening a link from a chat or terminal</label>
           <label class="check"><input name="restore" type="checkbox" /> Continue where you left off on startup</label>
@@ -284,30 +285,58 @@
         <div class="acc-links"><button type="button" class="linkbtn" data-go="forgot">← Back</button><button type="button" class="linkbtn" data-resend>Send a new code</button></div>
       </form>
       <div id="acc-manage" class="modal-body" hidden>
-        <form id="acc-profile" autocomplete="off">
-          <div class="acc-me"><span class="avatar big" id="acc-face"></span><div><b id="acc-name"></b><span class="muted" id="acc-email"></span></div></div>
+        <div id="acc-view">
+          <small class="muted">This is how friends see your profile. Click your picture to change it.</small>
+          <div class="acc-top">
+            <button type="button" id="acc-photo" title="Change" aria-label="Change" aria-haspopup="menu" aria-expanded="false"><span class="avatar big" id="acc-face"></span><span class="acc-cam">✎</span></button>
+            <div id="acc-menu" role="menu" hidden>
+              <button type="button" role="menuitem" data-pane="profile">✎ <span>Edit profile</span></button>
+              <button type="button" role="menuitem" id="acc-pick">📷 <span>Choose a photo (or paste one)</span></button>
+              <button type="button" role="menuitem" id="acc-nophoto" hidden>✕ <span>Remove photo</span></button>
+              <hr />
+              <button type="button" role="menuitem" data-pane="password">🔑 <span>Change password</span></button>
+              <button type="button" role="menuitem" id="acc-logout">↩ <span>Log out</span></button>
+              <button type="button" role="menuitem" data-pane="remove" class="red">🗑 <span>Delete account</span></button>
+            </div>
+          </div>
+          <b id="acc-name" class="pf-name"></b>
+          <div class="error" id="acc-photo-error"></div>
+          <div id="acc-card" class="pf-card"></div>
+        </div>
+        <input type="file" id="acc-file" accept="image/*" hidden />
+        <button type="button" class="linkbtn" id="acc-back" hidden>← Back</button>
+        <form id="acc-profile" autocomplete="off" hidden>
           <div><label>Your character</label><div class="acc-icons" role="radiogroup"></div><div class="error" data-for="icon"></div></div>
+          <div id="acc-more" hidden>
+            <label>Bio<textarea name="bio" rows="2" maxlength="160" placeholder="Something about yourself"></textarea><div class="error" data-for="bio"></div></label>
+            <div class="acc-sites">
+              <label>GitHub<input name="github" maxlength="200" placeholder="username" spellcheck="false" /><div class="error" data-for="github"></div></label>
+              <label>Instagram<input name="instagram" maxlength="200" placeholder="username" spellcheck="false" /><div class="error" data-for="instagram"></div></label>
+              <label>LinkedIn<input name="linkedin" maxlength="300" placeholder="username" spellcheck="false" /><div class="error" data-for="linkedin"></div></label>
+            </div>
+            <div class="checks">
+              <label class="check"><input name="show_tokens" type="checkbox" /> <span>Show friends how many Claude tokens I have used</span></label>
+              <label class="check"><input name="show_days" type="checkbox" /> <span>Show friends on which days I use fAIerball</span></label>
+            </div>
+            <small class="muted">Only friends see your profile. On this computer, Claude has used <span id="acc-tokens">…</span> tokens.</small>
+          </div>
+          <small class="muted">Your email address, which friends don't see: <span id="acc-email"></span></small>
           <div class="error" data-for="form"></div>
           <button type="submit" class="primary">Save</button>
         </form>
-        <details id="acc-pass"><summary>Change password</summary>
-          <form id="acc-password" autocomplete="off">
+        <form id="acc-password" autocomplete="off" hidden>
             <label>Current password<input name="current_password" type="password" required /><div class="error" data-for="current_password"></div></label>
             <label>New password<input name="password" type="password" required /><div class="error" data-for="password"></div><small>At least 8 characters.</small></label>
             <label>New password again<input name="again" type="password" required /><div class="error" data-for="again"></div></label>
             <div class="error" data-for="form"></div>
-            <button type="submit">Change password</button>
-          </form>
-        </details>
-        <details><summary>Delete account</summary>
-          <form id="acc-remove" autocomplete="off">
+            <button type="submit" class="primary">Change password</button>
+        </form>
+        <form id="acc-remove" autocomplete="off" hidden>
             <p class="muted">Your account, friends and conversations are deleted right away and can't be restored. Your projects stay on this computer.</p>
             <label>Current password<input name="current_password" type="password" required /><div class="error" data-for="current_password"></div></label>
             <div class="error" data-for="form"></div>
             <button type="submit" class="danger">Delete account</button>
-          </form>
-        </details>
-        <button type="button" class="ghost" id="acc-logout">Log out</button>
+        </form>
         <div class="acc-links"><button type="button" class="linkbtn" data-privacy>What we store, and what we don't</button></div>
       </div>
       <div class="modal-foot" id="acc-later" hidden><button type="button" class="ghost">Continue without an account for now</button></div>
@@ -318,23 +347,33 @@
     <div class="fr-head">
       <button type="button" id="fr-back" class="ghost" title="Back to the list" aria-label="Back to the list">←</button>
       <b id="fr-title"></b>
-      <button type="button" id="fr-remove" class="ghost" title="Remove friend" aria-label="Remove friend">🗑</button>
+      <button type="button" id="fr-options" class="ghost" aria-expanded="false" aria-controls="fr-menu">Options ▾</button>
       <button type="button" id="fr-close" class="ghost" title="Close" aria-label="Close">✕</button>
+    </div>
+    <div id="fr-menu" hidden>
+      <button type="button" id="fr-view">👤 <span>View profile</span></button>
+      <details id="fr-safety"><summary>🔒 Safety code</summary>
+        <code id="fr-code"></code>
+        <p>Compare this code with your friend, by phone or in person. Is it the same? Then nobody is in between, not even our server. It changes when one of you uses a new device.</p>
+      </details>
+      <label class="check"><input type="checkbox" id="fr-receipts" /> Let this friend see when I have read something</label>
+      <button type="button" id="fr-remove">🗑 <span>Remove friend</span></button>
     </div>
     <form id="fr-add" autocomplete="off">
       <div class="row-input"><input name="username" maxlength="20" placeholder="Username" aria-label="Username" spellcheck="false" /><button type="submit" class="primary">Add</button></div>
       <div class="error"></div>
     </form>
     <div id="fr-list"></div>
+    <div id="fr-profile" tabindex="-1" hidden></div>
     <div id="fr-chat" hidden>
-      <div id="fr-safe"><details id="fr-safety"><summary>🔒 Safety code</summary>
-        <code id="fr-code"></code>
-        <p>Compare this code with your friend, by phone or in person. Is it the same? Then nobody is in between, not even our server. It changes when one of you uses a new device.</p>
-      </details></div>
       <div id="fr-log" role="log"></div>
-      <form id="fr-form"><textarea name="text" rows="1" maxlength="2000" placeholder="Message" aria-label="Message"></textarea><button type="submit" class="primary" title="Send (Enter)" aria-label="Send (Enter)">➤</button></form>
+      <div id="fr-photo" hidden><img alt="" /><button type="button" title="Remove photo" aria-label="Remove photo">✕</button></div>
+      <div id="fr-emoji" hidden></div>
+      <form id="fr-form"><button type="button" id="fr-emoji-btn" class="ghost" title="Emoji" aria-label="Emoji" aria-expanded="false">😊</button><textarea name="text" rows="1" maxlength="2000" placeholder="Message, or paste a photo" aria-label="Message"></textarea><button type="submit" class="primary" title="Send (Enter)" aria-label="Send (Enter)">➤</button></form>
     </div>
   </section>
+
+  <div id="fr-big" class="modal-bg" tabindex="-1" title="Close (Esc)" hidden><img alt="" /></div>
 
   <div id="ask" class="modal-bg" role="alertdialog" aria-labelledby="ask-title" aria-describedby="ask-body" hidden>
     <div class="modal ask-box">
@@ -453,6 +492,7 @@
   <script src="issues.js"></script>
   <script src="switcher.js"></script>
   <script src="newproject.js"></script>
+  <script src="profile.js"></script>
   <script src="account.js"></script>
   <script src="memenu.js"></script>
   <script src="friends.js"></script>

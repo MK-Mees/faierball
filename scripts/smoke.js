@@ -57,6 +57,11 @@ const { fakeServer, client } = require('./fake-friends');
 const chatServer = fakeServer();
 // The account server: one name is taken, everything else is fine
 let member = null;
+const ago = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((x) => String(x).padStart(2, '0')).join('-'); };
+const myProfile = { bio: null, github: null, instagram: null, linkedin: null, photo: null, friends: 2, tokens: null, days: [ago(9), ago(2), ago(1), ago(0)], show_tokens: false, show_days: true };
+let profileFace = null;
+let sharedTokens = null;
+const profileFaceOfKim = fs.readFileSync(path.join(repo, 'build', 'icon-64.png')).toString('base64');
 const server = require('http').createServer(async (req, res) => {
   let body = '';
   for await (const c of req) body += c;
@@ -72,7 +77,19 @@ const server = require('http').createServer(async (req, res) => {
     return send(201, { token: 'fball_secret', account: member });
   }
   if (req.headers.authorization !== 'Bearer fball_secret' || !member) return send(401, {});
-  if (/^\/v1\/(sync|device|friends|messages)/.test(req.url)) return send(...chatServer.handle({ user: member.username, session: 'app' }, req.method, req.url.slice(3), d));
+  if (/^\/v1\/(sync|device|friends|messages|photos)/.test(req.url)) return send(...chatServer.handle({ user: member.username, session: 'app' }, req.method, req.url.slice(3), d));
+  if (req.url === '/v1/profile/photo') {
+    if (req.method === 'GET') return send(200, { body: profileFace });
+    profileFace = d.body;
+    myProfile.photo = d.body ? 'me' + d.body.length : null;
+    return send(200, { profile: myProfile });
+  }
+  if (req.url === '/v1/profile/tokens') { sharedTokens = d.tokens; return send(204); }
+  if (req.url === '/v1/profile') {
+    if (d.github === 'fout') return send(422, { errors: { github: ['Fout: github'] } });
+    if (req.method === 'PUT') Object.assign(myProfile, d);
+    return send(200, { profile: myProfile });
+  }
   if (req.method === 'PATCH') member.icon = d.icon;
   if (req.method === 'DELETE') return send(204);
   return send(200, { account: member });
@@ -80,7 +97,9 @@ const server = require('http').createServer(async (req, res) => {
 
 const PORT = 9377;
 const built = process.argv[2];
-const env = { ...process.env, PATH: bin + path.delimiter + process.env.PATH };
+fs.mkdirSync(path.join(tmp, 'claude', 'projects', 'x'), { recursive: true });
+fs.writeFileSync(path.join(tmp, 'claude', 'projects', 'x', 'a.jsonl'), JSON.stringify({ type: 'assistant', message: { id: 'm', usage: { input_tokens: 1000, output_tokens: 234567 } } }) + '\n');
+const env = { ...process.env, CLAUDE_CONFIG_DIR: path.join(tmp, 'claude'), PATH: bin + path.delimiter + process.env.PATH };
 delete env.ELECTRON_RUN_AS_NODE;
 server.listen(PORT + 1, '127.0.0.1');
 env.FAIERBALL_API = `http://127.0.0.1:${PORT + 1}`;
@@ -205,15 +224,54 @@ const answers = async (what, n) => {
     await press('#fr-list div.fr-row .primary');
     await until('accepting it', () => js(`document.querySelectorAll('#fr-list button.fr-row').length === 2`));
     await press('#fr-list button.fr-row[data-id="' + chat + '"]');
+    await until('the message field has its full height right away', () => js(`document.querySelector('#fr-form').getClientRects().length > 0 && document.querySelector('#fr-form textarea').offsetHeight >= 34`));
     await enter('#fr-form textarea', 'Hoi <b>Kim</b> 👋');
     await until('a message is sent', () => js(`document.querySelector('.fr-msg.own:not(.sending):not(.failed) span')?.textContent === 'Hoi <b>Kim</b> 👋'`));
     await kim.sync();
     if (kim.chat(chat).join() !== '<Hoi <b>Kim</b> 👋') throw new Error('Kim got: ' + kim.chat(chat));
     kim.do('send', { id: chat, text: 'Ha! Alles goed?\nIk zit in de keuken 🔥' });
     await until('and the answer appears', () => js(`document.querySelector('.fr-msg:not(.own) span')?.textContent.includes('keuken 🔥')`));
+    await until('Kim has it: two ticks', async () => { await js(`api.friends('watch', { id: '${chat}', focused: true })`); return js(`document.querySelector('.fr-msg.own .fr-tick').textContent === '✓✓' && !document.querySelector('.fr-tick.read')`); });
+    kim.do('watch', { id: chat, focused: true });
+    await sleep(300);
+    await until('and has read it', async () => { await js(`api.friends('watch', { id: '${chat}', focused: true })`); return js(`!!document.querySelector('.fr-msg.own .fr-tick.read')`); });
+    await press('#fr-emoji-btn');
+    await js(`(() => { const t = document.querySelector('#fr-form textarea'); t.value = 'ab'; t.setSelectionRange(1, 1); [...document.querySelectorAll('#fr-emoji button')].find((b) => b.textContent === '🍟').click(); })()`);
+    if ((await js(`document.querySelector('#fr-form textarea').value`)) !== 'a🍟b') throw new Error('the emoji is not at the cursor');
+    await keep('smoke-emoji.png');
+    await press('#fr-emoji-btn');
+    await js(`(async () => {
+      const c = document.createElement('canvas'); c.width = 3000; c.height = 2000;
+      const x = c.getContext('2d'); const g = x.createLinearGradient(0, 0, 3000, 2000); g.addColorStop(0, '#fc6'); g.addColorStop(1, '#63f'); x.fillStyle = g; x.fillRect(0, 0, 3000, 2000);
+      const d = new DataTransfer(); d.items.add(new File([await new Promise((r) => c.toBlob(r))], 'x.png', { type: 'image/png' }));
+      document.querySelector('#fr-options').dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true }));
+    })()`);
+    await until('a pasted photo waits for a caption', () => js(`!document.querySelector('#fr-photo').hidden && document.querySelector('#fr-photo img').naturalWidth === 1600 && document.querySelector('#fr-form textarea').placeholder.includes('onderschrift')`));
+    await keep('smoke-paste.png');
+    await enter('#fr-form textarea', 'Mooi hè');
+    await until('and is sent', () => js(`document.querySelector('#fr-photo').hidden && document.querySelector('.fr-msg.own.photo:not(.sending):not(.failed) .fr-pic img')?.naturalWidth === 1600`));
+    await kim.sync();
+    await sleep(200);
+    const got = kim.do('thread', { id: chat }).items.at(-1);
+    if (got.text !== 'Mooi hè' || got.photo?.w !== 1600 || kim.do('photo', { id: chat, message: got.id })?.type !== 'image/webp') throw new Error('Kim got: ' + JSON.stringify(got));
+    chatServer.profiles.Kim = { bio: 'Kroketten en Laravel 🍟', github: 'kim', instagram: 'kim.eet', linkedin: 'kim-kroket', photo: 'k1', face: profileFaceOfKim, friends: 12, tokens: 54493914, days: [...Array(60).keys()].filter((n) => n < 8 || n % 3).map(ago) };
+    await js(`api.friends('watch', { id: '${chat}', focused: true })`);
+    await until('Kim has a photo', () => js(`!!document.querySelector('#fr-title .face')?.naturalWidth`));
+    await js(`document.querySelector('#fr-title').click()`);
+    await until('a click shows the profile', () => js(`(() => { const p = document.querySelector('#fr-profile'); return p.getClientRects().length > 0 && p.textContent.includes('Kroketten') && p.querySelectorAll('.pf-links button').length === 3 && p.querySelector('.pf-stats').textContent.includes('54,5') && !document.querySelector('#fr-chat').getClientRects().length; })()`));
+    await keep('smoke-friend.png');
+    await press('#fr-back');
+    await until('and back to the conversation', () => js(`!!document.querySelector('.fr-pic img')?.src && document.querySelector('#fr-chat').getClientRects().length > 0`));
+    await press('.fr-pic');
+    await until('a click enlarges it', () => js(`document.querySelector('#fr-big').getClientRects().length > 0 && document.querySelector('#fr-big img').naturalWidth === 1600`));
+    await press('#fr-big');
+    await keep('smoke-photo.png');
+    await press('#fr-options');
     await press('#fr-safety summary');
     await until('the safety code is the same for both', async () => (await js(`document.querySelector('#fr-code').textContent`)) === kim.do('thread', { id: chat }).code);
+    if ((await js(`document.querySelector('#fr-receipts').offsetWidth`)) < 12) throw new Error('the checkbox is not visible');
     await keep('smoke-chat.png');
+    await press('#fr-options');
     if (chatServer.seen.some((m) => Buffer.from(m.body, 'base64').includes('keuken'))) throw new Error('the server can read it');
     const stored = fs.readdirSync(profile).filter((f) => f.startsWith('chat-'));
     if (stored.length !== 1 || Buffer.from(fs.readFileSync(path.join(profile, stored[0]), 'utf8'), 'base64').includes('keuken')) throw new Error('the conversation is readable on disk');
@@ -240,14 +298,57 @@ const answers = async (what, n) => {
     await sleep(300);
     await js(`api.friends('watch', { id: 'x', focused: true })`);
     await until('no pop-up when notifications are off', () => js(`!document.querySelector('#me-count').hidden && document.querySelector('#msg-toast').hidden`));
+    await js(`document.querySelector('#friends-btn').click()`);
+    await send('Page.bringToFront');
+    await sleep(300);
+    chatServer.last.Kim = Date.now() - 3600e3;
+    await js(`api.friends('watch', { id: 'x', focused: true })`);
+    await until('Kim leaves', () => js(`!document.querySelector('#fr-list button.fr-row[data-id="${chat}"] .avatar.online')`));
+    chatServer.last.Kim = Date.now();
+    await js(`window.popups = []; api.onFriendsPopup((id, kind) => popups.push(kind))`);
+    await js(`api.friends('watch', { id: 'x', focused: true })`);
+    await until('and comes online', () => js(`!!document.querySelector('#fr-list button.fr-row[data-id="${chat}"] .avatar.online')`));
+    // Without focus (often on GitHub) it is a system notification, which we can't see from here
+    if (await js('document.hasFocus()')) {
+      await until('with a pop-up', () => js(`popups.join() === 'online' && document.querySelector('#msg-toast').getClientRects().length > 0 && document.querySelector('#msg-open').textContent.includes('is nu online')`));
+      await keep('smoke-online.png');
+      await press('#msg-close');
+    } else console.log('- no focus: pop-up for coming online not checked');
     // managing the account
     await js(`document.querySelector('#account-open').click()`);
-    await until('your name and address are shown, not editable', () => js(`document.querySelector('#acc-name').textContent === 'Mees' && document.querySelector('#acc-email').textContent === 'a@b.nl' && !document.querySelector('#acc-profile input:not([type=radio])')`));
+    await until('your name and address are shown, not editable', () => js(`document.querySelector('#acc-name').textContent === 'Mees' && !document.querySelector('#acc-view').hidden`));
+    await press('#acc-menu [data-pane=profile]');
+    await until('and your address when you edit it', () => js(`document.querySelector('#acc-view').hidden && document.querySelector('#acc-email').textContent === 'a@b.nl' && !document.querySelector('#acc-profile [name=username], #acc-profile [name=email]')`));
     await sleep(300);
     await shot();
     fs.copyFileSync(path.join(repo, 'dist', 'smoke.png'), path.join(repo, 'dist', 'smoke-account.png'));
+    const png = (w, h) => js(`(async () => {
+      const c = document.createElement('canvas'); c.width = ${w}; c.height = ${h};
+      const x = c.getContext('2d'); x.fillStyle = '#285'; x.fillRect(0, 0, ${w}, ${h}); x.fillStyle = '#fd8'; x.beginPath(); x.arc(${w} / 2, ${h} / 2, ${h} / 3, 0, 7); x.fill();
+      const d = new DataTransfer(); d.items.add(new File([await new Promise((r) => c.toBlob(r))], 'x.png', { type: 'image/png' }));
+      document.querySelector('#acc-photo').dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true }));
+    })()`);
+    await until('your profile is there, with your streak', () => js(`document.querySelector('#acc-card .pf-stats b')?.textContent === '🔥 3' && document.querySelectorAll('#acc-card .pf-days .on').length === 4 && document.querySelector('#acc-tokens').textContent === '235.567'`));
+    await png(900, 600);
+    await until('a pasted photo becomes your profile photo', () => js(`document.querySelector('#acc-face .face')?.naturalWidth === 256 && document.querySelector('#me-label .face')?.naturalWidth === 256`));
+    if (Buffer.from(profileFace, 'base64').toString('latin1', 8, 12) !== 'WEBP') throw new Error('not a webp');
+    await fill('profile', { github: 'fout' });
+    await until('a wrong name is refused', () => js(`document.querySelector('#acc-profile [data-for=github]').textContent === 'Fout: github'`));
+    await js(`document.querySelector('#acc-profile').elements.show_tokens.checked = true`);
+    await fill('profile', { bio: 'Frituurt code', github: 'https://github.com/MK-Mees/', instagram: '@mees' });
+    await until('links are stored as names, and tokens are shared', () => myProfile.github === 'MK-Mees' && myProfile.instagram === 'mees' && myProfile.bio === 'Frituurt code' && sharedTokens === 235567);
+    await until('and you see your profile the way friends do', () => js(`!document.querySelector('#acc-view').hidden && ['Frituurt code', '235,6', 'GitHub', 'Instagram'].every((t) => document.querySelector('#acc-card').textContent.includes(t)) && !document.querySelector('#acc-card').textContent.includes('LinkedIn')`));
+    await sleep(1500);
+    await keep('smoke-profile.png');
+    await press('#acc-photo');
+    await until('your picture opens the menu', () => js(`document.querySelector('#acc-menu').getClientRects().length > 0 && document.activeElement.dataset.pane === 'profile'`));
+    await keep('smoke-profile-menu.png');
+    await press('#acc-menu [data-pane=profile]');
+    await until('to edit it', () => js(`document.querySelector('#acc-profile').getClientRects().length > 0 && document.querySelector('#acc-profile').elements.github.value === 'MK-Mees' && !document.querySelector('#acc-view').getClientRects().length`));
+    await keep('smoke-profile-edit.png');
     await fill('profile', { icon: 'owl' });
     await until('and saves', () => js(`document.querySelector('#me-label').textContent === '🦉Mees'`));
+    if (sharedTokens !== 235567 || myProfile.github !== 'MK-Mees') throw new Error('saving again changed the profile');
     await js(`document.querySelector('#acc-logout').click()`);
     await until('logging out locks the app again', async () => (await shown('#acc-login')) && !(await shown('#acc-close')) && (await js(`document.querySelector('#app').inert && tabs.length === 1`)));
     if ((await shown('#friends')) || (await js(`!document.querySelector('#friends-btn').hidden || !document.querySelector('#me-count').hidden`)) || (await js(`document.querySelector('#fr-log').textContent + document.querySelector('#fr-list').textContent + document.querySelector('#msg-open').textContent`))) throw new Error('friends are still visible after logging out');

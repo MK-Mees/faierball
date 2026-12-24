@@ -10,6 +10,7 @@ const { plain } = require('./lib/activity');
 const about = require('./lib/about');
 const account = require('./lib/account');
 const friends = require('./lib/friends');
+const tokens = require('./lib/tokens');
 const preview = require('./lib/preview');
 const gitInfo = require('./lib/git');
 const projects = require('./lib/projects');
@@ -35,6 +36,7 @@ const DEFAULTS = {
   fontSize: 13,
   hideHeavy: false, // hide node_modules & vendor in the tree
   notify: true, // notification when Claude is done or needs input, or a friend sends a message
+  notifyOnline: true, // pop-up when a friend comes online
   restore: true, // reopen the tabs of last time and resume Claude
   background: background.normalize({}), // behind the Claude chats: spinning ball, own picture or none
   aboutApp: true, // tell Claude about fAIerball (lib/about.js)
@@ -210,7 +212,7 @@ ipcMain.handle('setup:ghLogin', async () => {
 });
 
 // ---------- Account ----------
-const ACCOUNT_ACTIONS = ['state', 'refresh', 'registerCode', 'register', 'resetCode', 'reset', 'login', 'logout', 'update', 'password', 'remove'];
+const ACCOUNT_ACTIONS = ['state', 'refresh', 'registerCode', 'register', 'resetCode', 'reset', 'login', 'logout', 'update', 'photo', 'password', 'remove'];
 ipcMain.handle('account', async (_e, action, data) => {
   if (!ACCOUNT_ACTIONS.includes(action)) throw new Error('Unknown action');
   const before = account.identity();
@@ -219,8 +221,16 @@ ipcMain.handle('account', async (_e, action, data) => {
     friends.changed();
     if (action === 'remove' && r.ok) friends.wipe(before);
   }
+  if (action === 'update' && r.ok) void shareTokens();
   return r;
 });
+const countTokens = () => tokens.count({ dir: path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects'), file: path.join(app.getPath('userData'), 'tokens.json') });
+/** Only the total, and only if the user wants friends to see it. */
+async function shareTokens() {
+  if (!account.sharesTokens()) return;
+  try { await account.request('PUT', '/profile/tokens', await countTokens()); } catch {}
+}
+ipcMain.handle('tokens', () => countTokens().then((r) => r.tokens, () => null));
 
 ipcMain.handle('friends', (_e, action, data) => {
   if (!Object.hasOwn(friends.actions, action)) throw new Error('Unknown action');
@@ -229,13 +239,22 @@ ipcMain.handle('friends', (_e, action, data) => {
 /** A pop-up in the app, and one from the system if you're somewhere else. That one is without the text: it stays behind in the system's own list. */
 function onFriendMessage({ id, username }) {
   if (!win || win.isDestroyed() || !settings.notify) return;
-  win.webContents.send('friends:message', id);
+  win.webContents.send('friends:popup', id, 'message');
   if (win.isFocused()) return;
   win.flashFrame(true);
+  friendToast(id, tr('💬 Message from {name}', { name: username }), tr('Click to read it.'));
+}
+/** One pop-up, where you are; without a sound or a flashing taskbar. */
+function onFriendOnline({ id, username }) {
+  if (!win || win.isDestroyed() || !settings.notifyOnline) return;
+  if (win.isFocused()) win.webContents.send('friends:popup', id, 'online');
+  else if (!toasts.has('friend ' + id)) friendToast(id, tr('🟢 {name} is online', { name: username }), tr('Click to say hello.'), true); // a message is more important
+}
+function friendToast(id, title, body, silent = false) {
   if (!Notification.isSupported()) return;
   const key = 'friend ' + id;
   dropToast(key);
-  const n = new Notification({ title: tr('💬 Message from {name}', { name: username }), body: tr('Click to read it.'), ...(isMac ? {} : { icon: path.join(__dirname, 'build', 'icon.png') }) });
+  const n = new Notification({ title, body, silent, ...(isMac ? {} : { icon: path.join(__dirname, 'build', 'icon.png') }) });
   n.on('click', () => { toasts.delete(key); toFront(); win?.webContents.send('friends:open', id); });
   toasts.set(key, n);
   n.show();
@@ -254,6 +273,7 @@ ipcMain.handle('settings:set', async (_e, patch) => {
   if (patch.fontSize !== undefined) next.fontSize = Math.max(8, Math.min(28, parseInt(patch.fontSize, 10) || DEFAULTS.fontSize));
   if (patch.hideHeavy !== undefined) next.hideHeavy = !!patch.hideHeavy;
   if (patch.notify !== undefined) next.notify = !!patch.notify;
+  if (patch.notifyOnline !== undefined) next.notifyOnline = !!patch.notifyOnline;
   if (patch.restore !== undefined) next.restore = !!patch.restore;
   if (patch.aboutApp !== undefined) next.aboutApp = !!patch.aboutApp;
   if (patch.confirmLinks !== undefined) next.confirmLinks = !!patch.confirmLinks;
@@ -651,8 +671,10 @@ app.whenReady().then(async () => {
   fixToastShortcut();
   watchRoot();
   account.setup({ file: path.join(app.getPath('userData'), 'account'), crypt: safeStorage, fetch: (url, opts) => net.fetch(url, opts), lang, packaged: app.isPackaged });
-  friends.setup({ dir: app.getPath('userData'), crypt: safeStorage, account, onMessage: onFriendMessage, onChange: (s) => { if (win && !win.isDestroyed()) win.webContents.send('friends', s); } });
+  friends.setup({ dir: app.getPath('userData'), crypt: safeStorage, account, onMessage: onFriendMessage, onOnline: onFriendOnline, onChange: (s) => { if (win && !win.isDestroyed()) win.webContents.send('friends', s); } });
   await claudeHooks.start(app.getPath('userData'), onClaudeStatus, (id, a) => win?.webContents.send('claude:activity', id, a));
+  setTimeout(shareTokens, 60e3);
+  setInterval(shareTokens, 3600e3);
   const splash = settings.splash !== false && !process.env.FAIERBALL_NO_SPLASH ? playSplash() : Promise.resolve();
   if (isMac) await refreshPath(); // before the first terminal or gh call
   if (settings.aboutApp) claudeVersion(); // known by the time the first tab opens

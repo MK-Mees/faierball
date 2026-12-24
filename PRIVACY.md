@@ -1,6 +1,6 @@
 # fAIerball privacy statement
 
-*Version of 23 December 2026. [Nederlands](PRIVACY.nl.md)*
+*Version of 24 December 2026. [Nederlands](PRIVACY.nl.md)*
 
 fAIerball is made by MK Developers from Groningen, the Netherlands. We are responsible for the data of your account. Questions, or a request about your data? Email [deepfried@faierball.dev](mailto:deepfried@faierball.dev).
 
@@ -11,11 +11,14 @@ fAIerball is made by MK Developers from Groningen, the Netherlands. We are respo
 | What | What for | How long |
 |---|---|---|
 | Username and character | your account; visible to friends and to people you send a request | until you delete your account |
+| Your profile, as far as you fill it in: photo, bio, and your names on GitHub, Instagram and LinkedIn | showing it to your friends; nobody else sees it | until you change it or delete your account |
+| How many tokens Claude used on your computers: only the total, and only if you turn it on | showing it to your friends | until you turn it off or delete your account |
+| The days on which you used the app | your streak; friends see it too, unless you turn that off | about 400 days |
 | Email address | logging in, and codes to confirm your address or reset your password; others never see it | until you delete your account |
 | Password | logging in; only as a hash, so we don't know it | until you delete your account |
 | Where you are logged in: a login key, a public encryption key and when it was last used | staying logged in, encrypting messages for that device, and showing your friends whether you are online or when you last were | until you log out, at most a year |
 | Friends and requests, including declined ones | your list of friends; and making sure a declined request doesn't come back | until one of you ends the friendship or deletes the account |
-| Messages that haven't been delivered yet, encrypted, with from whom, for whom and when | delivering them | until they are delivered, at most about 30 days |
+| Messages, photos and receipts (delivered, read) that haven't been delivered yet, encrypted, with from whom, for whom and when | delivering them | until they are delivered, at most about 30 days |
 | Codes from emails, as a hash, with the email address | checking that the address is yours | valid for 15 minutes, deleted within a day or two |
 | IP address | stopping abuse and password guessing, and solving problems | counters up to a day or two, error logs about two weeks |
 
@@ -23,9 +26,9 @@ We use this data to provide the account you create with us (performance of a con
 
 ## Messages
 
-Messages are end-to-end encrypted: they are encrypted on your computer and only become readable again on your friend's. Our server passes them on and can't read them. It does know who writes to whom, and when. We don't keep a log of that.
+Messages are end-to-end encrypted: they are encrypted on your computer and only become readable again on your friend's. That also goes for photos and for the receipts that show whether a message has arrived and been read; you can turn off the read receipts per friend. Our server passes everything on and can't read it. It does know who writes to whom, and when. We don't keep a log of that.
 
-Your conversations are on your own computer, in a file encrypted with the key protection of Windows or macOS. If you delete your account in the app, that file on that computer goes too. Messages your friend has already received stay with your friend.
+Your conversations are on your own computer, encrypted with the key protection of Windows or macOS. If you delete your account in the app, they are deleted from that computer too. Messages your friend has already received stay with your friend.
 
 ## Who else is involved
 

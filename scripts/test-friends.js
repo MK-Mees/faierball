@@ -50,6 +50,15 @@ const ok = (what) => console.log('✓ ' + what);
   assert.deepEqual([ann.state.people[0].online, ann.state.people[0].seen], [false, s.last.Bob]);
   await bob.sync();
   await ann.sync();
+  assert.deepEqual([ann.came, bob.came], [['Bob'], []]);
+  s.last.Bob = Date.now() - 120e3; // just a restart
+  await ann.sync();
+  assert.equal(ann.state.people[0].online, false);
+  await bob.sync();
+  await ann.sync();
+  assert.equal(ann.state.people[0].online, true);
+  assert.deepEqual(ann.came, ['Bob']);
+  ok('you hear it when a friend comes online, but not after a short break');
   ann.offline = true;
   await ann.sync();
   assert.equal(ann.state.people[0].online, false); // without a connection we don't know
@@ -62,11 +71,12 @@ const ok = (what) => console.log('✓ ' + what);
   await wait(30);
   await bob.sync();
   assert.deepEqual(bob.chat(id), ['<' + secret, '<x']);
-  assert.deepEqual([bob.news, bob.state.people[0].unread, s.mail.length], [['Ann'], 2, 0]);
+  assert.deepEqual([bob.news, bob.state.people[0].unread, s.mail.filter((m) => m.v !== 2).length], [['Ann'], 2, 0]);
   bob.do('watch', { id, focused: true });
   assert.equal(bob.state.people[0].unread, 0);
   bob.do('watch', { id: null, focused: false });
   assert.equal(s.seen[0].body.length, s.seen[1].body.length); // padded
+  await wait(30); // the receipt
   assert(!JSON.stringify(s).includes('Frikandel') && !s.seen.some((m) => Buffer.from(m.body, 'base64').includes('Frikandel')));
   ok('a message arrives, and the server never has the text');
   await ann.sync();
@@ -74,6 +84,83 @@ const ok = (what) => console.log('✓ ' + what);
   assert.match(code, /^(\d{5} ){5}\d{5}$/);
   assert.equal(code, bob.do('thread', { id }).code);
   ok('both see the same safety code');
+
+  // profiles
+  s.profiles.Bob = { bio: 'hoi', photo: 'v1', face: Buffer.from('RIFF\0\0\0\0WEBPVP8 ').toString('base64') };
+  await ann.sync();
+  assert.equal(ann.state.people[0].photo, 'v1');
+  assert.equal((await ann.do('face', { id })).type, 'image/webp');
+  assert.equal((await ann.do('profile', { id })).bio, 'hoi');
+  s.profiles.Bob.face = Buffer.from('<svg/>').toString('base64');
+  assert.equal(await ann.do('face', { id }), null);
+  assert.equal(await bob.do('profile', { id }), null);
+  ok('the profile of a friend');
+
+  // tokens
+  const { count } = require('../lib/tokens');
+  const logs = dir();
+  const answer = (mid, out) => JSON.stringify({ type: 'assistant', message: { id: mid, usage: { input_tokens: 1, output_tokens: out, cache_creation_input_tokens: 10, cache_read_input_tokens: 1e6 } } }) + '\n';
+  const total = async () => (await count({ dir: logs, file: path.join(tmp, 'tokens.json') })).tokens;
+  assert.equal(await count({ dir: path.join(logs, 'nothing'), file: path.join(tmp, 'none.json') }).then((x) => x.tokens), 0);
+  fs.mkdirSync(path.join(logs, 'p', 'sub'), { recursive: true });
+  const [one, two] = [path.join(logs, 'p', 'a.jsonl'), path.join(logs, 'p', 'sub', 'b.jsonl')];
+  fs.writeFileSync(one, answer('m1', 100) + answer('m1', 100) + 'broken "usage"\n' + JSON.stringify({ type: 'user', text: '"usage"' }) + '\n' + answer('m2', 200).slice(0, 30));
+  assert.equal(await total(), 111); // m2 is still being written
+  fs.appendFileSync(one, answer('m2', 200).slice(30));
+  fs.writeFileSync(two, answer('m1', 100) + answer('m3', 300)); // resumed: m1 was copied
+  assert.equal(await total(), 111 + 211 + 311);
+  assert.equal(await total(), 633);
+  fs.rmSync(one);
+  assert.equal(await total(), 633);
+  ok('tokens are counted once, and stay counted');
+
+  // receipts
+  const ticks = (c) => c.do('thread', { id }).items.filter((x) => x.mine).map((x) => x.tick || 0);
+  assert.deepEqual(ticks(ann), [2, 2]);
+  ann.do('send', { id, text: 'y' });
+  await wait(30);
+  assert.deepEqual(ticks(ann), [2, 2, 0]);
+  await bob.sync();
+  await ann.sync();
+  assert.deepEqual(ticks(ann), [2, 2, 1]);
+  bob.do('receipts', { id, on: false });
+  bob.do('watch', { id, focused: true });
+  await wait(30);
+  bob.do('watch', { id: null, focused: false });
+  await ann.sync();
+  assert.deepEqual([ticks(ann), bob.state.people[0].unread, bob.do('thread', { id }).receipts], [[2, 2, 1], 0, false]);
+  bob.do('receipts', { id, on: true });
+  ok('you see when a message has arrived and is read, unless your friend turned that off');
+
+  // photos
+  const webp = Buffer.concat([Buffer.from('RIFF\0\0\0\0WEBPVP8 '), Buffer.from('zonsondergang'.repeat(1000))]);
+  assert(!ann.do('send', { id, text: '', photo: { bytes: Buffer.from('<svg/>'), w: 1, h: 1 } }));
+  assert(!ann.do('send', { id, text: '', photo: { bytes: Buffer.concat([webp, Buffer.alloc(700e3)]), w: 1, h: 1 } }));
+  assert(ann.do('send', { id, text: 'kijk', photo: { bytes: new Uint8Array(webp), w: 800, h: 600 } }));
+  await wait(40);
+  assert.equal(Object.keys(s.photos).length, 1);
+  assert(!Object.values(s.photos).some((x) => Buffer.from(x, 'base64').includes('zonsondergang')));
+  const real = s.handle;
+  s.handle = (who, method, url, d) => (url.startsWith('/photos/') ? [500, {}] : real(who, method, url, d));
+  await bob.sync();
+  assert.notEqual(bob.chat(id).at(-1), '<[photo] kijk'); // the server keeps it until the photo is here too
+  s.handle = real;
+  await bob.sync();
+  assert.equal(bob.chat(id).at(-1), '<[photo] kijk');
+  const pic = bob.do('thread', { id }).items.at(-1);
+  assert.deepEqual(pic.photo, { w: 800, h: 600, gone: false });
+  assert.deepEqual(bob.do('photo', { id, message: pic.id }), { type: 'image/webp', bytes: webp });
+  assert.deepEqual(ann.do('photo', { id, message: ann.do('thread', { id }).items.at(-1).id }).bytes, webp);
+  assert.equal(Object.keys(s.photos).length, 0);
+  const onDisk = (c) => fs.readdirSync(c.dir).filter((f) => f.startsWith('photos-')).flatMap((f) => fs.readdirSync(path.join(c.dir, f)).map((x) => path.join(c.dir, f, x)));
+  assert.equal(onDisk(bob).length, 1);
+  assert(!fs.readFileSync(onDisk(bob)[0]).includes('zonsondergang'));
+  assert(ann.do('send', { id, text: '', photo: { bytes: webp, w: 8, h: 6 } }));
+  await wait(40);
+  for (const k of Object.keys(s.photos)) s.photos[k] = Buffer.from('changed by the server, or damaged').toString('base64');
+  await bob.sync();
+  assert.equal(bob.do('thread', { id }).items.at(-1).photo.gone, true);
+  ok('photos with a caption arrive, encrypted on the server and on disk');
 
   mac.start();
   await wait(30);
@@ -152,6 +239,7 @@ const ok = (what) => console.log('✓ ' + what);
   friendship.ok = true;
   await ann.do('remove', { id });
   assert.equal(ann.do('thread', { id }), null);
+  assert.equal(onDisk(ann).length, 0);
   assert(!fs.readFileSync(path.join(ann.dir, fs.readdirSync(ann.dir)[0]), 'utf8').includes(Buffer.from('from ann').toString('base64').slice(0, 8)));
   await again.sync();
   assert.equal(again.state.people[0].status, 'gone');

@@ -1,4 +1,4 @@
-/* global $, tr, api, ask, flash, focusSide, setFocus */
+/* global $, tr, api, profiles, ask, flash, focusSide, setFocus */
 // The user's account: register, log in and manage. You need one to use the app: accountGate() locks it until you're logged in.
 (() => {
   const el = $('#account');
@@ -11,9 +11,12 @@
   let passGate = null; // set while the app is locked
   let gate = null; // the promise that goes with it
   let back = 'tree';
+  let pane = null; // which form is open instead of your profile: 'profile', 'password' or 'remove'
   let working = false;
 
   const iconOf = (key) => st.icons[key] || '👤';
+  /** Your photo, over the icon. */
+  const photoOn = (span) => { const p = st.profile; if (p?.face) profiles.face(span, p.photo, () => Promise.resolve(p.face)); };
 
   function draw() {
     const a = st.account;
@@ -21,12 +24,14 @@
     const face = document.createElement('span');
     face.className = 'avatar';
     face.textContent = iconOf(a?.icon);
+    photoOn(face);
     btn.textContent = a ? tr('👤 Your account') : tr('👤 Log in or create an account');
     const name = document.createElement('span');
     name.className = 'me-name';
     name.textContent = a ? a.username : tr('Not logged in');
     $('#me-label').replaceChildren(...(st.enabled ? [face, name] : [tr('⚙ Settings')]));
-    $('#acc-title').textContent = a ? tr('Your account') : tr('Join fAIerball');
+    el.classList.toggle('mine', !!a);
+    $('#acc-title').textContent = a ? tr('Your profile') : tr('Join fAIerball');
     $('#acc-tabs').hidden = !!a;
     $('#acc-tabs').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.mode === TAB[mode]));
     OUT.forEach((m) => { forms[m].hidden = !!a || mode !== m; });
@@ -53,14 +58,98 @@
     forms.register.elements.icon.value = keys[Math.floor(Math.random() * keys.length)];
   }
 
-  function fillProfile() {
+  /** Your profile, the way friends see it. */
+  function showCard() {
+    const p = st.profile;
     $('#acc-name').textContent = st.account.username;
-    $('#acc-email').textContent = st.account.email;
-    forms.profile.elements.icon.value = st.account.icon;
-    showFace();
+    $('#acc-face').textContent = iconOf(st.account.icon);
+    photoOn($('#acc-face'));
+    $('#acc-nophoto').hidden = !p?.photo;
+    $('#acc-pick').disabled = !p;
+    $('#acc-tokens').textContent = used === null ? '…' : new Intl.NumberFormat(document.documentElement.lang || 'en').format(used);
+    if (!p) {
+      const text = document.createElement('p');
+      text.className = 'muted';
+      text.textContent = loading ? '…' : tr('Your profile can\'t be loaded now. Try again later.');
+      $('#acc-card').replaceChildren(text);
+      return;
+    }
+    // The server may not have the latest count of this computer yet
+    $('#acc-card').replaceChildren(...profiles.card({ ...p, tokens: p.show_tokens ? Math.max(p.tokens || 0, used || 0) : null, days: p.show_days ? p.days : null }));
   }
-  /** The big circle follows your choice; it is only saved with the button. */
-  function showFace() { $('#acc-face').textContent = iconOf(forms.profile.elements.icon.value); }
+  let used = null; // tokens on this computer; counted here, also when friends don't see them
+  let loading = false;
+  function fillProfile() {
+    const f = forms.profile.elements;
+    const p = st.profile;
+    $('#acc-email').textContent = st.account.email;
+    f.icon.value = st.account.icon;
+    $('#acc-more').hidden = !p;
+    if (!p) return;
+    for (const k of ['bio', 'github', 'instagram', 'linkedin']) f[k].value = p[k] || '';
+    for (const k of ['show_tokens', 'show_days']) f[k].checked = p[k];
+  }
+  const PANES = { profile: 'Edit profile', password: 'Change password', remove: 'Delete account' };
+  /** A form, or your profile with null. */
+  function openPane(to) {
+    pane = to;
+    menu(false);
+    wipe();
+    $('#acc-view').hidden = !!to;
+    $('#acc-back').hidden = !to;
+    for (const k of Object.keys(PANES)) { forms[k].hidden = k !== to; showErrors(forms[k], { ok: true }); }
+    $('#acc-title').textContent = tr(to ? PANES[to] : 'Your profile');
+    if (to === 'profile') fillProfile(); else if (!to) showCard();
+    $('#acc-manage').scrollTop = 0;
+    (to ? forms[to].querySelector(to === 'profile' && st.profile ? 'textarea' : 'input:checked, input:not([type=radio])') : $('#acc-photo')).focus();
+  }
+  function menu(open) {
+    $('#acc-menu').hidden = !open;
+    $('#acc-photo').setAttribute('aria-expanded', String(open));
+    if (open) $('#acc-menu button').focus();
+  }
+  /** A small square from the middle. Drawing it again also removes what cameras hide in a photo, such as the place. */
+  async function setPhoto(file) {
+    if (working || !st.profile) return;
+    working = true;
+    try {
+      let bytes = null;
+      if (file) {
+        try {
+          const bmp = await createImageBitmap(file);
+          const side = Math.min(bmp.width, bmp.height);
+          const canvas = document.createElement('canvas');
+          canvas.width = canvas.height = 256;
+          canvas.getContext('2d').drawImage(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side, 0, 0, 256, 256);
+          bmp.close();
+          bytes = new Uint8Array(await (await new Promise((done) => canvas.toBlob(done, 'image/webp', 0.85))).arrayBuffer());
+        } catch { flash(tr('This file is not a photo that can be used.')); return; }
+      }
+      const r = await api.account('photo', { bytes });
+      st = r;
+      draw();
+      if (r.reason === 'loggedout') { mode = 'login'; lock(); showErrors(forms.login, r); return; }
+      showCard(); // the form is left alone: there may be changes that aren't saved yet
+      $('#acc-photo-error').textContent = r.ok ? '' : Object.values(r.errors)[0] || tr('The fAIerball server can\'t be reached. Try again later.');
+      if (!r.ok) return;
+      flash(file ? tr('Profile photo saved ✓') : tr('Profile photo removed'));
+    } finally { working = false; }
+  }
+  $('#acc-photo').addEventListener('click', () => menu($('#acc-menu').hidden));
+  $('#acc-pick').addEventListener('click', () => { menu(false); $('#acc-file').click(); });
+  $('#acc-back').addEventListener('click', () => openPane(null));
+  $('#acc-menu').addEventListener('click', (e) => { const b = e.target.closest('[data-pane]'); if (b) openPane(b.dataset.pane); });
+  $('#acc-menu').addEventListener('keydown', (e) => {
+    const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const all = [...$('#acc-menu').querySelectorAll('button:not([hidden]):not(:disabled)')];
+    all[(all.indexOf(document.activeElement) + step + all.length) % all.length].focus();
+  });
+  el.addEventListener('pointerdown', (e) => { if (!e.target.closest('.acc-top')) menu(false); });
+  $('#acc-file').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) setPhoto(f); e.target.value = ''; });
+  $('#acc-nophoto').addEventListener('click', () => { menu(false); setPhoto(null); });
+  el.addEventListener('paste', (e) => { const f = [...(e.clipboardData?.files || [])].find((x) => x.type.startsWith('image/')); if (f && st.account) { e.preventDefault(); setPhoto(f); } });
 
   function showErrors(f, r) {
     f.querySelectorAll('.error').forEach((x) => { x.textContent = ''; });
@@ -125,10 +214,9 @@
   onSubmit(forms.forgot, 'resetCode', () => sent(forms.forgot, 'reset'));
   onSubmit(forms.reset, 'reset', welcome, same(forms.reset), () => read(forms.forgot, forms.reset));
   onSubmit(forms.login, 'login', welcome);
-  onSubmit(forms.profile, 'update', () => { fillProfile(); flash(tr('Account saved ✓')); });
-  onSubmit(forms.password, 'password', () => { wipe(); $('#acc-pass').open = false; flash(tr('Password changed. Other devices have been logged out.')); }, same(forms.password));
+  onSubmit(forms.profile, 'update', () => { openPane(null); flash(tr('Profile saved ✓')); });
+  onSubmit(forms.password, 'password', () => { openPane(null); flash(tr('Password changed. Other devices have been logged out.')); }, same(forms.password));
   onSubmit(forms.remove, 'remove', () => { mode = 'register'; close(true); lock(); flash(tr('Your account has been deleted.')); });
-  forms.profile.addEventListener('input', showFace);
 
   $('#acc-logout').addEventListener('click', async () => {
     st = await api.account('logout');
@@ -143,13 +231,27 @@
     wipe();
     if (mode === 'code') mode = 'register'; // the passwords are gone, so start over
     if (mode === 'reset') mode = 'forgot';
-    el.querySelectorAll('details').forEach((d) => { d.open = false; });
     $('#acc-later').hidden = true;
-    if (st.account) fillProfile();
     draw();
     el.hidden = false;
-    (st.account ? forms.profile.querySelector('input:checked') || $('#acc-close') : forms[mode].querySelector('input:not([type=radio])')).focus();
+    if (!st.account) { forms[mode].querySelector('input:not([type=radio])').focus(); return; }
+    loading = true;
+    openPane(null);
+    api.tokens().then((n) => { used = n; if (st.account) showCard(); });
+    // Friends and days may have changed
+    const had = !!st.profile;
+    api.account('refresh').then((r) => {
+      loading = false;
+      if (working || el.hidden || !st.account) return;
+      if (!r.account) { window.accountLost(); return; }
+      st = r;
+      draw();
+      openTitle();
+      showCard();
+      if (!had && pane === 'profile') fillProfile();
+    });
   }
+  const openTitle = () => { if (st.account) $('#acc-title').textContent = tr(pane ? PANES[pane] : 'Your profile'); };
   /** `done`: logged in, or allowed to go on without. While the app is locked you can't just close it. */
   function close(done = false) {
     if (passGate && !done) return;
@@ -190,8 +292,8 @@
   $('#acc-close').addEventListener('click', () => close());
   $('#acc-later').addEventListener('click', () => close(true));
   el.addEventListener('mousedown', (e) => { if (e.target === el) close(); });
-  el.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); close(); } });
-  document.addEventListener('langchange', draw);
+  el.addEventListener('keydown', (e) => { if (e.key !== 'Escape') return; e.preventDefault(); if (!$('#acc-menu').hidden) { menu(false); $('#acc-photo').focus(); } else if (st.account && pane) openPane(null); else close(); });
+  document.addEventListener('langchange', () => { draw(); if (!el.hidden && st.account) { openTitle(); showCard(); } });
 
   const ready = api.account('state').then((r) => { st = r; buildIcons(); draw(); });
   // Changed or logged out on another device? Without a connection we keep what we know.

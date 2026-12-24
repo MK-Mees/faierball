@@ -972,6 +972,7 @@ function fillForm(s) {
   form.issuePrompt.value = s.issuePrompt || '';
   form.splash.checked = s.splash !== false;
   form.notify.checked = s.notify !== false;
+  form.notifyOnline.checked = s.notifyOnline !== false;
   form.aboutApp.checked = s.aboutApp !== false;
   form.confirmLinks.checked = s.confirmLinks !== false;
   form.restore.checked = s.restore !== false;
@@ -1108,6 +1109,7 @@ form.addEventListener('submit', async (e) => {
       issuePrompt: form.issuePrompt.value,
       splash: form.splash.checked,
       notify: form.notify.checked,
+      notifyOnline: form.notifyOnline.checked,
       restore: form.restore.checked,
       aboutApp: form.aboutApp.checked,
       confirmLinks: form.confirmLinks.checked,

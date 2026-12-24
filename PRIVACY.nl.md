@@ -1,6 +1,6 @@
 # Privacyverklaring van fAIerball
 
-*Versie van 23 december 2026. [English](PRIVACY.md)*
+*Versie van 24 december 2026. [English](PRIVACY.md)*
 
 fAIerball is gemaakt door MK Developers uit Groningen. Wij zijn verantwoordelijk voor de gegevens van je account. Vragen, of een verzoek over je gegevens? Mail naar [deepfried@faierball.dev](mailto:deepfried@faierball.dev).
 
@@ -11,11 +11,14 @@ fAIerball is gemaakt door MK Developers uit Groningen. Wij zijn verantwoordelijk
 | Wat | Waarvoor | Hoe lang |
 |---|---|---|
 | Gebruikersnaam en figuur | je account; zichtbaar voor vrienden en voor wie je een verzoek stuurt | tot je je account verwijdert |
+| Je profiel, voor zover je het invult: foto, bio en je namen op GitHub, Instagram en LinkedIn | je vrienden laten zien wie je bent; anderen zien het niet | tot je het wijzigt of je account verwijdert |
+| Hoeveel tokens Claude op je computers heeft verbruikt: alleen het totaal, en alleen als je het aanzet | aan je vrienden laten zien | tot je het uitzet of je account verwijdert |
+| De dagen waarop je de app gebruikte | je streak; vrienden zien die ook, tenzij je dat uitzet | ongeveer 400 dagen |
 | E-mailadres | inloggen, en codes om je adres te bevestigen of je wachtwoord te herstellen; anderen zien het nooit | tot je je account verwijdert |
 | Wachtwoord | inloggen; alleen als hash, dus wij kennen het niet | tot je je account verwijdert |
 | Waar je bent ingelogd: een inlogsleutel, een publieke versleutelingssleutel en wanneer die voor het laatst is gebruikt | ingelogd blijven, berichten voor dat apparaat versleutelen, en je vrienden laten zien of je online bent of wanneer je dat voor het laatst was | tot je uitlogt, uiterlijk na een jaar |
 | Vrienden en verzoeken, ook afgewezen verzoeken | je vriendenlijst; en zorgen dat een afgewezen verzoek niet opnieuw binnenkomt | tot een van jullie de vriendschap beëindigt of het account verwijdert |
-| Berichten die nog niet zijn bezorgd, versleuteld, met van wie, voor wie en wanneer | bezorgen | tot ze zijn bezorgd, uiterlijk rond 30 dagen |
+| Berichten, foto's en bevestigingen (bezorgd, gelezen) die nog niet zijn bezorgd, versleuteld, met van wie, voor wie en wanneer | bezorgen | tot ze zijn bezorgd, uiterlijk rond 30 dagen |
 | Codes uit e-mails, als hash, met het e-mailadres | controleren of het adres van jou is | 15 minuten geldig, daarna binnen een dag of twee gewist |
 | IP-adres | misbruik en het raden van wachtwoorden tegengaan, en storingen oplossen | tellers tot een dag of twee, foutenlogboeken ongeveer twee weken |
 
@@ -23,9 +26,9 @@ We gebruiken deze gegevens om het account te leveren dat je bij ons aanmaakt (ui
 
 ## Berichten
 
-Berichten zijn end-to-end versleuteld: ze worden op jouw computer versleuteld en pas op die van je vriend weer leesbaar. Onze server geeft ze door en kan ze niet lezen. Hij weet wel wie met wie schrijft en wanneer. Een logboek daarvan houden we niet bij.
+Berichten zijn end-to-end versleuteld: ze worden op jouw computer versleuteld en pas op die van je vriend weer leesbaar. Dat geldt ook voor foto's en voor de bevestigingen of een bericht is aangekomen en gelezen; leesbevestigingen kun je per vriend uitzetten. Onze server geeft alles door en kan het niet lezen. Hij weet wel wie met wie schrijft en wanneer. Een logboek daarvan houden we niet bij.
 
-Je gesprekken staan op je eigen computer, in een bestand dat met de sleutelbeveiliging van Windows of macOS is versleuteld. Verwijder je je account in de app, dan verdwijnt dat bestand op die computer ook. Berichten die je vriend al heeft ontvangen, blijven bij je vriend.
+Je gesprekken staan op je eigen computer, versleuteld met de sleutelbeveiliging van Windows of macOS. Verwijder je je account in de app, dan worden ze ook van die computer verwijderd. Berichten die je vriend al heeft ontvangen, blijven bij je vriend.
 
 ## Wie er nog meer bij betrokken is
 
