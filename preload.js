@@ -53,6 +53,7 @@ contextBridge.exposeInMainWorld('api', {
   gitFetch: (dir) => ipcRenderer.invoke('git:fetch', dir),
   gitPull: (dir) => ipcRenderer.invoke('git:pull', dir),
   gitDiff: (dir, file, old) => ipcRenderer.invoke('git:diff', dir, file, old),
+  onPreviewZoom: (cb) => ipcRenderer.on('preview:zoom', (_e, delta) => cb(delta)),
   onPreviewMouse: (cb) => ipcRenderer.on('preview:mouse', (_e, type) => cb(type)),
   onShortcut: (cb) => ipcRenderer.on('shortcut', (_e, action) => cb(action)),
 });

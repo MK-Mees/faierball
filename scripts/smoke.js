@@ -527,6 +527,29 @@ const answers = async (what, n) => {
     await until('desktop size', async () => Math.abs((await page('innerWidth')) - 1280) < 30);
     await shot();
     fs.copyFileSync(path.join(repo, 'dist', 'smoke.png'), path.join(repo, 'dist', 'smoke-preview.png'));
+    // Ctrl+scroll zooms
+    const wheel = async (deltaY, modifiers) => {
+      const p = await js(`(() => { const r = document.querySelector('webview').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+      void send('Input.dispatchMouseEvent', { type: 'mouseWheel', ...p, deltaX: 0, deltaY, modifiers });
+      await sleep(250);
+    };
+    const zoomed = () => js(`(() => { const b = document.querySelector('#pv-zoom'); return b.hidden ? '' : b.textContent; })()`);
+    await page(`document.body.style.minHeight = '5000px'`);
+    for (let i = 0; i < 3; i++) await wheel(-100, 2);
+    await until('Ctrl+scroll zooms in', async () => (await zoomed()) === '135%' && Math.abs((await page('innerWidth')) - 948) < 30);
+    await keep('smoke-preview-zoom.png');
+    await wheel(100, 2);
+    await until('and out', async () => (await zoomed()) === '122%');
+    if (await page('scrollY')) throw new Error('it scrolled as well');
+    await wheel(100, 0);
+    await until('without Ctrl it scrolls', async () => (await page('scrollY')) > 0 && (await zoomed()) === '122%');
+    await page(`window.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, ctrlKey: true }))`);
+    await page(`document.body.addEventListener('wheel', (e) => e.preventDefault(), { passive: false })`);
+    await wheel(-100, 2);
+    if ((await zoomed()) !== '122%') throw new Error('the page may keep Ctrl+scroll for itself, and not fake it');
+    if ((await page('typeof api + typeof require + typeof ipcRenderer')) !== 'undefinedundefinedundefined') throw new Error('the page sees something of the app');
+    await js(`document.querySelector('#pv-zoom').click()`);
+    await until('a click on the percentage resets it', async () => !(await zoomed()) && Math.abs((await page('innerWidth')) - 1280) < 30);
     // it grows under the mouse, over the chat
     const size = () => js(`(() => { const r = document.querySelector('#pv-box').getBoundingClientRect(); return { w: r.width, h: r.height, x: r.x + r.width / 2, y: r.y + r.height / 2, main: mainEl.clientWidth }; })()`);
     const hover = (x, y) => { void send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }); };

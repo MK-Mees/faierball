@@ -26,7 +26,7 @@
 - **View changes.** See which files in a project changed since the last commit, with their diffs.
 - **New project** from the project tree: empty or with the Laravel installer.
 - **Laravel Herd.** Open your `.test` site, run `migrate` or start `npm run dev` with one click.
-- **Live preview.** **◱ Preview** shows your site at the bottom of the right panel: clickable, in desktop size or narrow, and reloaded when Claude is done. Herd sites are found automatically; for other projects you type the address.
+- **Live preview.** **◱ Preview** shows your site at the bottom of the right panel: clickable, in desktop size or narrow, zoomable with `Ctrl`+scroll, and reloaded when Claude is done. Herd sites are found automatically; for other projects you type the address.
 - **`.env` and other files** can be edited in a simple editor (Ctrl+S to save).
 - **Live GitHub issues.** See the issues and PRs of the project you are working on, and pick one up with one click: Claude gets the issue as its task right away.
 - **Merge pull requests.** See whether the checks passed and whether there are conflicts, and merge without leaving the app. Then get the latest commits with the pull button under Changes.

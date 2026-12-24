@@ -15,8 +15,9 @@
   const urlEl = $('#pv-url');
   const toggleBtn = $('#pv-toggle');
   const deskBtn = $('#pv-desktop');
+  const zoomBtn = $('#pv-zoom');
 
-  // per project: {open, desktop, url} (desktop unless turned off; url only when it was typed in)
+  // per project: {open, desktop, url, zoom} (desktop unless turned off; url only when it was typed in; zoom on top of the normal size)
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem('preview')) || {}; } catch {}
   const last = new Map(); // project -> page you were on, until the app closes
@@ -49,9 +50,22 @@
     msgEl.textContent = text || '';
   }
   function showUrl() { if (document.activeElement !== urlEl) urlEl.value = current(); }
+  const limit = (f) => Math.max(0.25, Math.min(5, f)); // what Chromium can do
+  const normal = () => (desktop() ? limit(Math.min(1, view.clientWidth / DESKTOP_W)) : 1);
   function zoom() {
+    const z = cfg().zoom || 1;
+    zoomBtn.textContent = Math.round(z * 100) + '%';
+    zoomBtn.hidden = zoomBtn.textContent === '100%';
     if (!web || !ready || !view.clientWidth) return;
-    web.setZoomFactor(desktop() ? Math.max(0.25, Math.min(1, view.clientWidth / DESKTOP_W)) : 1);
+    web.setZoomFactor(limit(normal() * z));
+  }
+  /** A notch of the wheel is 10%; a trackpad sends many small steps. */
+  function zoomBy(delta) {
+    if (!web || !ready || !view.clientWidth) return;
+    const step = Math.exp(-Math.sign(delta) * Math.min(Math.abs(delta) * 0.005, 0.1));
+    const z = limit(normal() * (cfg().zoom || 1) * step) / normal();
+    save({ zoom: Math.abs(z - 1) < 0.005 ? undefined : z });
+    zoom();
   }
 
   function close() {
@@ -101,6 +115,7 @@
     if (!show) { clearTimeout(growTimer); grow(false); close(); return; }
     fit();
     showUrl();
+    zoom();
     if (web) return;
     message(current() ? '' : tr('Which address does this project run on? Type it above, for example localhost:5173.'));
     open(current());
@@ -146,7 +161,9 @@
     if (cfg().open && !current()) urlEl.focus();
     else if (!cfg().open && focusSide === 'issues') setFocus('issues');
   });
-  deskBtn.addEventListener('click', () => { save({ desktop: !desktop() }); render(); zoom(); });
+  deskBtn.addEventListener('click', () => { save({ desktop: !desktop(), zoom: undefined }); render(); });
+  zoomBtn.addEventListener('click', () => { save({ zoom: undefined }); zoom(); });
+  api.onPreviewZoom(zoomBy);
   $('#pv-back').addEventListener('click', () => { if (web && ready && web.canGoBack()) web.goBack(); });
   $('#pv-reload').addEventListener('click', reload);
   $('#pv-open').addEventListener('click', () => { if (current()) window.open(current()); });
