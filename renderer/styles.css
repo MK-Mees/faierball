@@ -488,20 +488,20 @@ button.danger { background: color-mix(in srgb, var(--red) 25%, var(--line)); }
 .files:hover { color: var(--fg); }
 .files .tw { display: inline-block; width: 12px; text-align: left; }
 
-.ball { position: relative; flex-shrink: 0; width: 28px; height: 28px; margin-top: 2px; }
-.ball .disc { position: relative; display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; border-radius: 50%;
+.cook .ball { position: relative; flex-shrink: 0; width: 28px; height: 28px; margin-top: 2px; }
+.cook .ball .disc { position: relative; display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; border-radius: 50%;
   font: 700 11px/1 "Segoe UI", system-ui, sans-serif; color: #16161e;
   background: radial-gradient(circle at 35% 28%, oklch(.84 .11 var(--hue)), oklch(.7 .15 var(--hue)) 65%); }
-.ball i { display: none; position: absolute; bottom: 60%; width: 5px; height: 5px; border-radius: 50%; border: 1px solid var(--accent); }
+.cook .ball i { display: none; position: absolute; bottom: 60%; width: 5px; height: 5px; border-radius: 50%; border: 1px solid var(--accent); }
 .cook.off .ball .disc { filter: saturate(.55) brightness(.75); }
 .cook.done .ball .disc { box-shadow: 0 0 0 2px var(--panel), 0 0 0 3px var(--green); }
 .cook.failed .ball .disc { color: #aaa; background: #2b211c; } /* burnt */
 .cook.waiting .ball .disc { animation: wave 1.4s ease-in-out infinite; }
 .cook.busy .ball .disc { animation: simmer 1.1s ease-in-out infinite alternate; }
 .cook.busy .ball i { display: block; opacity: 0; animation: bubble 1.6s ease-out infinite; }
-.ball i:nth-child(1) { left: 1px; }
-.ball i:nth-child(2) { left: 11px; animation-delay: .5s !important; }
-.ball i:nth-child(3) { left: 20px; animation-delay: 1s !important; }
+.cook .ball i:nth-child(1) { left: 1px; }
+.cook .ball i:nth-child(2) { left: 11px; animation-delay: .5s !important; }
+.cook .ball i:nth-child(3) { left: 20px; animation-delay: 1s !important; }
 @keyframes simmer { from { transform: translateY(1px) rotate(-7deg); } to { transform: translateY(-1px) rotate(7deg); } }
 @keyframes bubble { 0% { transform: translateY(0) scale(.4); opacity: 0; } 30% { opacity: .9; } 100% { transform: translateY(-15px) scale(1.1); opacity: 0; } }
 

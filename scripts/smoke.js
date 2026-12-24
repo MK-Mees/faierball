@@ -439,6 +439,7 @@ const answers = async (what, n) => {
     await js(`(() => { const t = document.querySelector('.tg-ask textarea'); t.value = 'En jullie?'; t.form.requestSubmit(); })()`);
     await until('you can ask something yourself', async () => { await kim.sync(); return kim.do('teamTalk', { repo: 'Team/gedeeld' }).at(-1).text === 'En jullie?' && (await js(`document.querySelector('.tg-ask textarea').value === ''`)); });
     await js(`document.querySelector('#friends').style.visibility = 'hidden'; document.querySelector('#together').scrollTop = 1e6`);
+    await until('the ball spins behind Claude', () => js(`[...document.querySelectorAll('.chat-bg.ball i')].some((i) => i.offsetWidth > 200 && getComputedStyle(i).animationName === 'spin')`));
     await keep('smoke-counter.png');
     await js(`document.querySelector('#friends').style.visibility = ''`);
     await js(`document.querySelector('.tg-do .ghost').click()`);
