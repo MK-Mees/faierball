@@ -355,10 +355,10 @@
   async function update(next) {
     const all = next.me ? next.teams || [] : [];
     work = new Map(all.map((t) => [t.id, t.work || []]));
-    st = { ...next, teams: all.map(({ work: _, ...t }) => t) }; // what people do changes all the time, and isn't about the team
+    st = { ...next, teams: all.map(({ work: _, said: __, ...t }) => t) }; // what people do changes all the time, and isn't about the team
     draw();
     const now = JSON.stringify(st.teams);
-    const doing = JSON.stringify([...work]);
+    const doing = JSON.stringify([[...work], all.map((t) => t.said)]);
     if (now === shown) { if (doing !== told) { told = doing; marks(); document.dispatchEvent(new Event('teamschange')); } return; }
     told = doing;
     shown = now;

@@ -10,6 +10,9 @@
   let looking = false;
   let again = false;
   let busy = false;
+  let talk = []; // what was said about the project on screen
+  let counter = { on: false, answers: 0, max: 0, tokens: 0, busy: false };
+  let about = null; // the project they are about
 
   const make = (tag, cls, text) => { const x = document.createElement(tag); if (cls) x.className = cls; if (text !== undefined) x.textContent = text; return x; };
   const stored = (key, empty) => { try { return JSON.parse(localStorage.getItem(key)) || empty; } catch { return empty; } };
@@ -125,6 +128,98 @@
     flash(tr('{name} has access now, as soon as they get the project ✓', { name }));
   });
 
+  // ---------- Claudes that talk to each other ----------
+  async function hear() {
+    const p = window.issuesPanel?.project() || null;
+    const repo = p && window.teams.here()[p];
+    const [t, c] = teamsOf(repo).length ? await Promise.all([api.friends('teamTalk', { repo }), api.counterInfo(p)]) : [[], { on: false }];
+    if (p !== (window.issuesPanel?.project() || null)) return;
+    [talk, counter, about] = [t, c, p];
+    render();
+  }
+  const NAMES = { ask: '❓', answer: '💬', tell: '📣', request: '💡', reply: '↩' };
+  const nameOf = (x) => (x.claude ? (x.me ? tr('Your Claude') : tr("{name}'s Claude", { name: x.username })) : x.me ? tr('You') : x.username);
+  function said(p, repo, x) {
+    const b = make('div', 'tg-say' + (x.me ? ' own' : ''));
+    const to = x.kind !== 'answer' && x.to && teamsOf(repo).flatMap((t) => t.members).find((m) => m.id === x.to);
+    const top = make('small', '', `${NAMES[x.kind]} ${nameOf(x)}${to ? ' → ' + (to.me ? tr('you') : to.username) : ''} · ${new Date(x.at).toLocaleTimeString(document.documentElement.lang, { hour: '2-digit', minute: '2-digit' })}${x.tokens ? ` · ${x.tokens.toLocaleString(document.documentElement.lang)} tokens` : ''}`);
+    b.append(top, make('div', 'tg-text', x.text));
+    if (x.kind === 'ask' && !talk.some((y) => y.re === x.id && y.kind === 'answer')) {
+      b.append(make('small', 'tg-wait', talk.some((y) => y.re === x.id && y.kind === 'taking') ? tr('Claude is looking it up…') : !x.me && !counter.on ? tr('Waits until you turn on answering.') : tr('Waits until fAIerball is open there, and answering is on.')));
+    }
+    if (x.kind === 'request' && !x.me && teamsOf(repo).some((t) => t.members.some((m) => m.me && m.id === x.to))) {
+      const done = talk.find((y) => y.re === x.id && y.kind === 'reply');
+      if (!done) {
+        const r = make('div', 'tg-do');
+        const reply = (ok, text) => run(async () => { const a = await api.friends('teamSay', { id: x.team, repo, kind: 'reply', re: x.id, to: x.member, ok, text }); if (!a.ok) throw new Error(window.teams.problem(a)); await hear(); });
+        const yes = make('button', 'primary', tr('Give to Claude'));
+        const no = make('button', 'ghost', tr('No thanks'));
+        yes.type = no.type = 'button';
+        yes.disabled = no.disabled = busy;
+        yes.addEventListener('click', async () => {
+          await reply(true, tr('I am on it 👍'));
+          await window.issuesPanel.toClaude(p, tr('{name} proposes this for our project. Look at it critically first, and tell me your plan before you change anything:', { name: x.username }) + ' ' + x.text.replace(/\s*\n\s*/g, ' '), false);
+          flash(tr('It is ready in Claude. Read it, and press Enter to send it.'));
+        });
+        no.addEventListener('click', () => reply(false, tr('Not now.')));
+        r.append(yes, no);
+        b.append(r);
+      }
+    }
+    return b;
+  }
+  const form = make('form', 'tg-ask');
+  const who = make('select');
+  const question = make('textarea');
+  const send = make('button', 'primary', '➤');
+  question.rows = 1;
+  question.maxLength = 2000;
+  form.append(who, question, send);
+  question.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); } });
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const text = question.value.trim();
+    const [id, to] = who.value.split(' ');
+    const repo = window.teams.here()[window.issuesPanel.project()];
+    if (!text || !to || busy) return;
+    run(async () => {
+      const r = await api.friends('teamSay', { id, repo, kind: 'ask', to, text });
+      if (!r.ok) throw new Error(window.teams.problem(r));
+      question.value = '';
+      await hear();
+    });
+  });
+  function claudes(p, repo, teams) {
+    const parts = [make('h4', '', tr('Our Claudes'))];
+    const l = make('label', 'check');
+    const i = make('input');
+    i.type = 'checkbox';
+    i.id = 'tg-counter';
+    i.checked = counter.on;
+    i.disabled = busy;
+    i.addEventListener('change', () => run(async () => { await api.counterSet(p, i.checked); await hear(); if (counter.on && tabsOf(p).some((t) => t.kind === 'term' && !t.dead)) flash(tr('Your Claude can ask questions himself from the next time you start him in this project.')); }));
+    l.append(i, ' ' + tr('Let our Claudes consult each other. A separate Claude answers questions of the others: it can read this project, but not change or run anything, and no secrets such as .env. That uses your tokens.'));
+    parts.push(l);
+    if (counter.answers) parts.push(make('small', 'muted', tr('Today: {n} of at most {max} answers, {tokens} tokens.', { n: counter.answers, max: counter.max, tokens: counter.tokens.toLocaleString(document.documentElement.lang) })));
+    const list = talk.filter((x) => x.kind !== 'taking').slice(-30);
+    if (list.length) { const box = make('div', 'tg-talk'); box.append(...list.map((x) => said(p, repo, x))); parts.push(box); }
+    const people = teams.flatMap((t) => t.members.filter((m) => m.joined && !m.me).map((m) => [`${t.id} ${m.id}`, m.username])).filter(([, n], k, a) => a.findIndex(([, x]) => x === n) === k);
+    if (people.length) {
+      const was = who.value;
+      who.replaceChildren(...people.map(([v, n]) => new Option(n, v)));
+      if (people.some(([v]) => v === was)) who.value = was;
+      who.hidden = people.length < 2;
+      who.setAttribute('aria-label', tr('Whose Claude?'));
+      question.placeholder = people.length < 2 ? tr("Ask {name}'s Claude something", { name: people[0][1] }) : tr('Ask their Claude something');
+      question.setAttribute('aria-label', question.placeholder);
+      send.title = tr('Send (Enter)');
+      send.setAttribute('aria-label', send.title);
+      send.disabled = busy;
+      parts.push(form);
+    }
+    return parts;
+  }
+
   function share(p, repo) {
     const f = make('form', 'row-input');
     const s = make('select');
@@ -167,7 +262,7 @@
     if (window.issuesPanel?.kind() !== 'together') return;
     const teams = teamsOf(repo);
     const people = [...new Map(teams.flatMap((t) => t.members).filter((m) => !m.me).map((m) => [m.username, m])).values()];
-    const key = JSON.stringify([p, repo, now, people, mine.get(p), busy, quiet(p), document.documentElement.lang, window.teams.all().map((t) => [t.id, t.name]), window.teams.friends().map((x) => x.id), window.teams.on()]);
+    const key = JSON.stringify([p, repo, now, people, mine.get(p), busy, quiet(p), document.documentElement.lang, window.teams.all().map((t) => [t.id, t.name]), window.teams.friends().map((x) => x.id), window.teams.on(), about === p && [talk, counter]]);
     if ((key === shown || el.contains(document.activeElement?.closest?.('select'))) && !force) return;
     shown = key;
     const parts = [];
@@ -207,22 +302,38 @@
         });
         l.append(i, ' ' + tr('Let them see what I am working on: issue, branch, names of changed files and whether Claude is busy. Never the conversation.'));
         parts.push(l);
+        if (about === p && people.some((m) => m.joined)) parts.push(...claudes(p, repo, teams));
       }
     }
     const top = el.scrollTop;
+    const typing = document.activeElement === question && [question.selectionStart, question.selectionEnd];
+    const box = el.querySelector('.tg-talk');
+    const low = !box || box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+    const at = box?.scrollTop || 0;
     el.replaceChildren(...parts);
+    const now2 = el.querySelector('.tg-talk');
+    if (now2) now2.scrollTop = low ? now2.scrollHeight : at;
     el.scrollTop = top;
+    if (typing) { question.focus({ preventScroll: true }); question.setSelectionRange(...typing); }
   }
 
-  document.addEventListener('teamschange', () => { warn(); render(); window.issuesPanel?.redraw(); });
-  document.addEventListener('ctxchange', () => setTimeout(() => { render(); if (window.issuesPanel?.kind() === 'together') look(); }, 300));
+  document.addEventListener('teamschange', () => { warn(); render(); hear(); window.issuesPanel?.redraw(); });
+  document.addEventListener('ctxchange', () => setTimeout(() => { render(); hear(); if (window.issuesPanel?.kind() === 'together') look(); }, 300));
   document.addEventListener('claudedone', look);
   document.addEventListener('langchange', () => render(true));
   setInterval(look, LOOK);
   window.together = {
-    picked, render: () => { render(true); fadeIn(el, 'none'); look(); }, focus: () => el.focus(),
+    picked, render: () => { render(true); fadeIn(el, 'none'); look(); hear(); }, focus: () => el.focus(),
     /** Who works on this issue? */
     who: (repo, number) => [...new Set(others(repo).filter((w) => w.issue === number && !w.me).map((w) => w.username))],
   };
+  api.onCounterNote((text) => { flash(text); hear(); });
+  api.onCounterOpen((repo) => {
+    const p = Object.keys(window.teams.here()).find((d) => same(window.teams.here()[d], repo));
+    if (!p) return;
+    window.teams.reveal(p);
+    window.issuesPanel.show();
+    window.issuesPanel.switchKind('together');
+  });
   setTimeout(look, 1500);
 })();

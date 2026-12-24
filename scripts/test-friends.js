@@ -396,6 +396,25 @@ const ok = (what) => console.log('✓ ' + what);
   await kim.do('teamStatus', { id: T, projects: [work] });
   ok('you see what the others are working on, and the server does not');
 
+  // talking about a project
+  const kimIn = team(ann1).members.find((m) => m.username === 'Kim').id;
+  const q = await ann1.do('teamSay', { id: T, repo: 'acme/webshop', kind: 'ask', to: kimIn, text: 'Welke velden?', claude: true });
+  assert(q.ok);
+  await kim.sync();
+  assert.deepEqual([kim.heard.length, kim.heard[0].text, kim.heard[0].username, kim.heard[0].id, kim.heard[0].me], [1, 'Welke velden?', 'Ann', q.id, false]);
+  await kim.do('teamSay', { id: T, repo: 'Acme/webshop', kind: 'answer', re: q.id, text: 'id en naam', tokens: 1200, claude: true });
+  await ann1.sync();
+  assert.deepEqual(ann1.do('teamTalk', { repo: 'Acme/webshop' }).map((p) => [p.kind, p.text, p.here]), [['ask', 'Welke velden?', true], ['answer', 'id en naam', false]]);
+  assert.equal((await ann1.do('teamSay', { id: T, repo: 'Acme/other', kind: 'tell', text: 'x' })).reason, 'gone');
+  assert.equal((await ann1.do('teamSay', { id: T, repo: 'Acme/webshop', kind: 'rm', text: 'x' })).reason, 'invalid');
+  assert(!JSON.stringify(w.posts).match(/velden|naam|webshop/));
+  w.posts.push({ ...w.posts[1], id: ++w.n, user: 'Ann', key: w.devices[0].key }); // Kim's words in Ann's mouth
+  w.posts.push({ ...w.posts[1], id: ++w.n }); // the same once more
+  await kim.sync();
+  await laptop.sync();
+  assert.deepEqual([kim.heard.length, laptop.do('teamTalk', { repo: 'Acme/webshop' }).length], [2, 2]);
+  ok('questions and answers about a project arrive once, from who they say');
+
   // Kim is taken out: a new key, that she doesn't have
   await ann1.do('teamInvite', { id: T, friend: friendOf('Bas') });
   await bas.sync();

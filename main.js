@@ -12,6 +12,7 @@ const account = require('./lib/account');
 const friends = require('./lib/friends');
 const tokens = require('./lib/tokens');
 const repos = require('./lib/repos');
+const counter = require('./lib/counter');
 const macUpdate = require('./lib/mac-update');
 const preview = require('./lib/preview');
 const gitInfo = require('./lib/git');
@@ -146,6 +147,7 @@ function createWindow() {
     for (const p of sessions.values()) { try { p.kill(); } catch {} }
     sessions.clear();
     claudeHooks.stop();
+    counter.stop();
     for (const id of [...toasts.keys()]) dropToast(id); // their sessions are gone
     win = null;
   });
@@ -377,7 +379,7 @@ ipcMain.handle('project:hasLaravel', () => projects.hasLaravel());
 ipcMain.handle('project:check', (_e, name) => projects.checkName(settings.root, name));
 ipcMain.handle('project:create', (_e, name, withGit) => projects.create(settings.root, name, withGit));
 ipcMain.handle('repos:list', () => repos.list(settings.root, ghApi));
-ipcMain.handle('repos:local', async () => Object.fromEntries(await repos.local(settings.root)));
+ipcMain.handle('repos:local', async () => Object.fromEntries(await findRepos()));
 ipcMain.handle('repos:get', async (_e, full) => {
   await repos.accept(String(full), ghApi, ghSend).catch(() => {});
   const dir = await repos.get(settings.root, String(full));
@@ -506,6 +508,30 @@ ipcMain.handle('gh:give', async (_e, full, login) => {
     throw /GitHub (403|404)/.test(e.message) ? new Error(tr('Only an admin of {repo} on GitHub can give access. Ask them.', { repo: full })) : e;
   }
 });
+
+// ---------- Counter-Claude (lib/counter.js) ----------
+let localRepos = new Map(); // folder -> "owner/repo"
+async function findRepos() { localRepos = await repos.local(settings.root); return localRepos; }
+/** The copy of a project on this computer; the one where it is turned on, when there are more. */
+function dirOf(repo) {
+  const all = [...localRepos].filter(([, r]) => r.toLowerCase() === repo.toLowerCase()).map(([d]) => d);
+  return all.find(counterOn) || all[0] || null;
+}
+const counterOn = (dir) => (settings.counter || []).includes(dir);
+ipcMain.handle('counter:info', (_e, dir) => ({ on: counterOn(dir), ...counter.info(dir) }));
+ipcMain.handle('counter:set', async (_e, dir, on) => {
+  if (!inside(dir)) throw new Error(tr('Outside the project'));
+  settings = { ...settings, counter: [...(settings.counter || []).filter((d) => d !== dir), ...(on ? [dir] : [])] };
+  await fs.writeFile(SETTINGS_FILE(), JSON.stringify(settings, null, 2));
+  if (on) { await findRepos(); counter.wake(dir); } else counter.halt(dir);
+});
+/** A message or a proposal from someone in the team. */
+function onCounter(kind, team, item) {
+  if (!win || win.isDestroyed() || !settings.notify) return;
+  const title = kind === 'request' ? tr('💡 {name} has a proposal', { name: item.username }) : tr('📣 Message from {name}', { name: item.username });
+  if (win.isFocused()) { win.webContents.send('counter:note', title); return; }
+  friendToast('team ' + team.id, title, tr('Click to see it.'), kind !== 'request', () => win?.webContents.send('counter:open', item.repo));
+}
 
 // Which files others are changing, per project: { folder: { file in lower case: [names] } }
 let teamFiles = {};
@@ -637,7 +663,7 @@ ipcMain.handle('pty:create', async (_e, { id, cwd, cols, rows, command, resume }
     && about.supported(await Promise.race([claudeVersion(), new Promise((r) => setTimeout(r, 5000, ''))]));
   if (!win) return false;
   const cmd = command === undefined
-    ? claudeHooks.decorate(id, settings.claudeCmd, canResume(cwd, resume) ? resume : null, tell ? about.text() : '')
+    ? claudeHooks.decorate(id, settings.claudeCmd, canResume(cwd, resume) ? resume : null, tell ? about.text() : '', counter.forTab(id, cwd))
     : command;
   const { file, args } = terminal(cmd);
   const p = pty.spawn(file, args, {
@@ -656,6 +682,7 @@ ipcMain.handle('pty:create', async (_e, { id, cwd, cols, rows, command, resume }
     sessions.delete(id);
     sessionDirs.delete(id);
     claudeHooks.forget(id);
+    counter.forget(id);
     dropToast(id);
     win && win.webContents.send('pty:exit', id, exitCode);
   });
@@ -725,8 +752,11 @@ app.whenReady().then(async () => {
   fixToastShortcut();
   watchRoot();
   account.setup({ file: path.join(app.getPath('userData'), 'account'), crypt: safeStorage, fetch: (url, opts) => net.fetch(url, opts), lang, packaged: app.isPackaged });
-  friends.setup({ dir: app.getPath('userData'), crypt: safeStorage, account, onMessage: onFriendMessage, onOnline: onFriendOnline, onInvite: onTeamInvite, onChange: (s) => { if (win && !win.isDestroyed()) win.webContents.send('friends', s); } });
-  await claudeHooks.start(app.getPath('userData'), onClaudeStatus, (id, a) => win?.webContents.send('claude:activity', id, a), teamWarning);
+  friends.setup({ dir: app.getPath('userData'), crypt: safeStorage, account, onMessage: onFriendMessage, onOnline: onFriendOnline, onInvite: onTeamInvite, onPost: (team, item) => findRepos().then(() => counter.onPost(team, item)).catch(() => {}), onChange: (s) => { if (win && !win.isDestroyed()) win.webContents.send('friends', s); } });
+  await claudeHooks.start(app.getPath('userData'), onClaudeStatus, (id, a) => win?.webContents.send('claude:activity', id, a), (e, id) => [teamWarning(e), counter.note(sessionDirs.get(id))].filter(Boolean).join('\n'));
+  counter.setup({ dir: app.getPath('userData'), friends: friends.actions, dirOf, repoOf: (dir) => localRepos.get(dir) || null, enabled: counterOn, notify: onCounter, workOf: async (dir) => (await gitInfo.work(dir).catch(() => null))?.branch || '' });
+  await counter.start();
+  await findRepos().catch(() => {});
   setTimeout(shareTokens, 60e3);
   setInterval(shareTokens, 3600e3);
   const splash = settings.splash !== false && !process.env.FAIERBALL_NO_SPLASH ? playSplash() : Promise.resolve();
@@ -754,6 +784,11 @@ function setupAutoUpdate() {
   autoUpdater.on('update-downloaded', (info) => {
     updateReady = { v: info.version, link: false };
     win?.webContents.send('update:ready', updateReady);
+  });
+  // The new version is put in place without a window, and until then the shortcut doesn't work: say so
+  app.on('before-quit', () => {
+    if (!updateReady || !Notification.isSupported()) return;
+    new Notification({ title: tr('🔥 fAIerball is being updated'), body: tr('Wait half a minute before you open it again.'), silent: true }).show();
   });
   autoUpdater.on('error', () => {}); // offline etc. → try again later
   const check = () => autoUpdater.checkForUpdates().catch(() => {});

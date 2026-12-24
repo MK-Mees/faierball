@@ -32,6 +32,16 @@ execFileSync('git', ['clone', '-q', remote, mine]);
 fs.writeFileSync(path.join(bin, 'fake.js'), `
 const fs = require('fs');
 if (process.argv.includes('--version')) { console.log('2.1.357 (Claude Code)'); process.exit(); }
+if (process.argv.includes('-p')) { // the closed-off one that answers a teammate
+  let q = '';
+  process.stdin.on('data', (d) => { q += d; }).on('end', async () => {
+    const url = JSON.parse(fs.readFileSync(process.argv[process.argv.indexOf('--mcp-config') + 1], 'utf8')).mcpServers.team.url;
+    const t = await (await fetch(url, { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'read_file', arguments: { file: 'a.txt' } } }) })).text();
+    console.log(JSON.stringify({ result: (process.argv.includes('--tools=') && q.includes('Wat staat er? één 🍟') ? 'Ik lees: ' : 'FOUT ') + JSON.parse(/data: (.*)/.exec(t)[1]).result.content[0].text, usage: { input_tokens: 1000, output_tokens: 234 } }));
+  });
+  return;
+}
+if (process.argv.includes('--mcp-config')) console.log('HAS' + '-TEAM');
 const about = process.argv.indexOf('--append-system-prompt-file') + 1;
 if (about && fs.readFileSync(process.argv[about], 'utf8').includes('Oppakken met Claude')) console.log('KNOWS' + '-APP');
 const file = process.argv[process.argv.indexOf('--settings') + 1];
@@ -415,6 +425,25 @@ const answers = async (what, n) => {
       await js(`document.querySelector('#ask-ok').click()`);
       await until('and given', () => js(`document.querySelector('#flash').textContent.includes('Kim heeft toegang')`));
     }
+    // Claudes that consult each other
+    const myId = kim.state.teams[0].members.find((m) => m.me === false).id;
+    const asked = await kim.do('teamSay', { id: kimsTeam, repo: 'Team/gedeeld', kind: 'ask', to: myId, text: 'Wat staat er? één 🍟', claude: true });
+    await js(`api.friends('watch', { id: 'x', focused: true })`);
+    await until('a question waits until you allow it', () => js(`document.querySelector('.tg-talk')?.textContent.includes('Wacht tot je antwoorden aanzet')`));
+    await js(`document.querySelector('#tg-counter').click()`);
+    await until('then a separate Claude answers', async () => { await kim.sync(); return kim.do('teamTalk', { repo: 'Team/gedeeld' }).some((x) => x.kind === 'answer' && x.re === asked.id && /Ik lees: 1\t1\r?\n2\tmine/.test(x.text) && x.tokens === 1234); }, 25000);
+    await until('and you can read along', () => js(`document.querySelector('.tg-talk').textContent.includes('Ik lees') && document.querySelector('#together').textContent.includes('1 van maximaal 30')`));
+    await kim.do('teamSay', { id: kimsTeam, repo: 'Team/gedeeld', kind: 'request', to: myId, text: 'Voeg een veld toe', claude: true });
+    await js(`api.friends('watch', { id: 'x', focused: true })`);
+    await until('a proposal waits for you', () => js(`document.querySelectorAll('.tg-do button').length === 2`));
+    await js(`(() => { const t = document.querySelector('.tg-ask textarea'); t.value = 'En jullie?'; t.form.requestSubmit(); })()`);
+    await until('you can ask something yourself', async () => { await kim.sync(); return kim.do('teamTalk', { repo: 'Team/gedeeld' }).at(-1).text === 'En jullie?' && (await js(`document.querySelector('.tg-ask textarea').value === ''`)); });
+    await js(`document.querySelector('#friends').style.visibility = 'hidden'; document.querySelector('#together').scrollTop = 1e6`);
+    await keep('smoke-counter.png');
+    await js(`document.querySelector('#friends').style.visibility = ''`);
+    await js(`document.querySelector('.tg-do .ghost').click()`);
+    await until('and say no', async () => { await kim.sync(); return kim.do('teamTalk', { repo: 'Team/gedeeld' }).some((x) => x.kind === 'reply' && x.ok === false); });
+    if (/Ik lees|Voeg een veld/.test(JSON.stringify(chatServer.posts))) throw new Error('the server can read what the Claudes say');
     await js(`document.querySelector('#together .check input').click()`);
     await until('you can keep it to yourself', async () => { await kim.sync(); return kim.state.teams[0].work.length === 0; });
     await js(`(() => { const s = document.querySelector('#together select'); s.value = [...s.options].find((o) => o.text === 'Sam').value; s.form.requestSubmit(); })()`);

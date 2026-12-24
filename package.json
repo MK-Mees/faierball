@@ -10,6 +10,7 @@
     "dist:mac": "electron-builder --mac dmg --publish never",
     "smoke": "node scripts/test-friends.js && node scripts/smoke.js",
     "test:friends": "node scripts/test-friends.js",
+    "test:counter": "node scripts/test-counter.js",
     "release": "node scripts/release.js"
   },
   "keywords": [],

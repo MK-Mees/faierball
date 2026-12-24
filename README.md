@@ -25,6 +25,7 @@
 - **Continue where you left off.** On startup your tabs are open again and Claude picks up the same conversation.
 - **View changes.** See which files in a project changed since the last commit, with their diffs.
 - **Teams**: share projects with friends. They stand per team on the left, in groups you can fold in, and whoever doesn't have one yet gets it with one click. The names are end-to-end encrypted.
+- **Together**: see who works on what in a shared project, and get a warning when two people change the same file. Turn on "Our Claudes" and your Claude can ask the Claude of a teammate something. Questions are answered by a separate Claude that can only read that project: it can't change or run anything, and files such as `.env` are left out. Proposals to build something wait for you.
 - **New project** from the project tree: empty, with the Laravel installer, or from GitHub: pick one of your repositories, or one of your organisations, and it is put in your projects folder.
 - **Laravel Herd.** Open your `.test` site, run `migrate` or start `npm run dev` with one click.
 - **Live preview.** **◱ Preview** shows your site at the bottom of the right panel: clickable, in desktop size or narrow, zoomable with `Ctrl`+scroll, and reloaded when Claude is done. Herd sites are found automatically; for other projects you type the address.

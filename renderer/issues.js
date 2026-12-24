@@ -362,6 +362,10 @@
       : (SETTINGS.issuePrompt || '')).replace(/\s*\r?\n\s*/g, ' ');
     const project = st.project;
     if (!it.isPR) window.together?.picked(project, it);
+    await toClaude(project, prompt);
+  }
+  /** Type something in the Claude of a project; without `enter` the user still has to send it. */
+  async function toClaude(project, prompt, enter = true) {
     let t = findClaudeTab(project);
     if (!t) {
       await openTerminal(project);
@@ -373,7 +377,7 @@
     } else activateTab(t);
     setFocus('term');
     api.ptyWrite(t.id, '\x1b[200~' + prompt + '\x1b[201~');
-    setTimeout(() => api.ptyWrite(t.id, '\r'), 250);
+    if (enter) setTimeout(() => api.ptyWrite(t.id, '\r'), 250);
   }
 
   // ---------- events ----------
@@ -511,6 +515,7 @@
     show: () => { if (panel.hidden) setVisible(true); },
     project: () => (panel.hidden ? null : st.project),
     kind: () => st.kind,
+    toClaude,
     /** Someone started on an issue, or stopped. */
     redraw: () => { if (!panel.hidden && st.loaded && detailEl.hidden && !listEl.matches(':hover')) render(); },
     open: (number) => { switchKind('issues'); loadDetail(number); },

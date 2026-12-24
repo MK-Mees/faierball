@@ -2,7 +2,7 @@
 const path = require('path');
 
 function fakeServer() {
-  const s = { teams: [], friendships: [], devices: [], mail: [], photos: {}, profiles: {}, seen: [], last: {}, n: 0 };
+  const s = { teams: [], posts: [], friendships: [], devices: [], mail: [], photos: {}, profiles: {}, seen: [], last: {}, n: 0 };
   // The open connection: set s.live to true (or an address) to offer it. `s.sockets` are the apps that are connected.
   s.live = false;
   s.sockets = [];
@@ -43,6 +43,7 @@ function fakeServer() {
     const other = t.members.find((m) => m.id === mid);
     const done = (status = 204, data = {}) => { news(...all, ...t.members.map((m) => m.user)); return [status, data]; };
     if (what === 'accept') { own.joined = true; return done(); }
+    if (what === 'posts') { s.posts.push({ id: ++s.n, team: t.id, user: who.user, uuid: d.id, key: device.key, body: d.body }); return done(201); }
     if (what === 'status') {
       s.told = (s.told || 0) + 1;
       t.status ||= {};
@@ -101,6 +102,7 @@ function fakeServer() {
       return [200, {
         live: s.live && device ? { url: s.live === true ? 'wss://ws.test:443' : s.live, key: 'k', channel: channelOf(who) } : null,
         ...(url.includes('teams=1') && !s.old && { teams: s.teams.filter((t) => t.members.some((m) => m.user === who.user)).map((t) => showTeam(t, who, device)) }),
+        ...(/posts=\d/.test(url) && !s.old && { posts: s.posts.filter((p) => p.id > +/posts=(\d+)/.exec(url)[1] && s.teams.some((t) => t.id === p.team && t.members.some((m) => m.user === who.user && m.joined))).slice(0, 50).map((p) => ({ ...p, user: undefined, member: s.teams.find((t) => t.id === p.team).members.find((m) => m.user === p.user)?.id || null })) }),
         device: device?.key || null, devices: keys(who.user),
         friends: s.friendships.filter((x) => x.from === who.user || x.to === who.user).map((x) => ({
           id: x.id, username: other(x), icon: 'robot', status: x.ok ? 'friends' : x.from === who.user ? 'outgoing' : 'incoming', devices: x.ok ? keys(other(x)) : [],
@@ -152,10 +154,10 @@ function fakeServer() {
 function client(s, user, dir, request = null) {
   const file = require.resolve('../lib/friends.js');
   delete require.cache[file];
-  const app = { friends: require(file), user, session: Symbol(user), news: [], came: [], invited: [], offline: false, dir: path.join(dir) };
+  const app = { friends: require(file), user, session: Symbol(user), news: [], came: [], invited: [], heard: [], offline: false, dir: path.join(dir) };
   const crypt = { isEncryptionAvailable: () => true, encryptString: (t) => Buffer.from(t), decryptString: (b) => b.toString() };
   app.start = () => app.friends.setup({
-    dir, crypt, live: { Socket: s?.Socket, wait: () => 50 }, onChange: (st) => { app.state = st; }, onMessage: (m) => app.news.push(m.username), onOnline: (m) => app.came.push(m.username), onInvite: (t) => app.invited.push(t.name),
+    dir, crypt, live: { Socket: s?.Socket, wait: () => 50 }, onChange: (st) => { app.state = st; }, onMessage: (m) => app.news.push(m.username), onOnline: (m) => app.came.push(m.username), onInvite: (t) => app.invited.push(t.name), onPost: (t, p) => { app.heard.push(p); app.onPost?.(t, p); },
     account: {
       identity: () => 'test ' + user.toLowerCase(), state: () => ({ account: { username: user } }),
       request: request || (async (method, url, body) => {

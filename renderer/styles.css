@@ -810,3 +810,15 @@ button.fr-row:hover { background: var(--hover); }
 .tg-person.away > :first-child { opacity: .5; }
 .tg-person button { padding: 2px 8px; font-size: 11.5px; }
 .iss-who { color: var(--accent); }
+.tg-talk { display: flex; flex-direction: column; gap: 6px; max-height: 380px; overflow: auto; }
+.tg-say { align-self: flex-start; max-width: 92%; padding: 7px 10px; background: var(--side); border: 1px solid var(--line); border-radius: 8px 8px 8px 3px; }
+.tg-say.own { align-self: flex-end; border-radius: 8px 8px 3px 8px; background: color-mix(in srgb, var(--accent) 12%, var(--panel)); }
+.tg-say small { color: var(--muted); font-size: 11px; }
+.tg-text { margin-top: 3px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.tg-wait { display: block; margin-top: 4px; font-style: italic; }
+.tg-do { display: flex; gap: 6px; margin-top: 7px; }
+.tg-do button { padding: 4px 10px; font-size: 12.5px; }
+.tg-ask { display: flex; gap: 6px; }
+.tg-ask :is(select, textarea) { min-width: 0; font: inherit; color: var(--fg); background: var(--side); border: 1px solid var(--line); border-radius: 5px; padding: 6px 8px; }
+.tg-ask textarea { flex: 1; resize: none; field-sizing: content; max-height: 130px; }
+.tg-ask select[hidden] { display: none; }
