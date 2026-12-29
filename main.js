@@ -515,17 +515,41 @@ async function findRepos() { localRepos = await repos.local(settings.root); retu
 /** The copy of a project on this computer; the one where it is turned on, when there are more. */
 function dirOf(repo) {
   const all = [...localRepos].filter(([, r]) => r.toLowerCase() === repo.toLowerCase()).map(([d]) => d);
-  return all.find(counterOn) || all[0] || null;
+  return all.find((d) => counterOn(d)) || all[0] || null;
 }
-const counterOn = (dir) => (settings.counter || []).includes(dir);
+/** Is it on? What you chose for the project itself goes first, then what you chose for the team. Without `team`: in any of its teams. */
+function counterOn(dir, team) {
+  if ((settings.counter || []).includes(dir)) return true;
+  if ((settings.counterOff || []).includes(dir)) return false;
+  const on = settings.counterTeams || [];
+  if (team) return on.includes(team);
+  const repo = localRepos.get(dir)?.toLowerCase();
+  return !!repo && on.length > 0 && friends.actions.state().teams.some((t) => on.includes(t.id) && t.projects.some((r) => r.toLowerCase() === repo));
+}
+/** Right after starting the teams aren't known yet. */
+const counterMaybe = () => (settings.counterTeams || []).length > 0 && !friends.actions.state().teams.length;
+const saveSettings = () => fs.writeFile(SETTINGS_FILE(), JSON.stringify(settings, null, 2));
 /** The project that a folder is in. */
 const projectDir = (dir) => (dir && inside(dir) ? path.join(settings.root, path.relative(settings.root, dir).split(path.sep)[0]) : dir);
 ipcMain.handle('counter:info', (_e, dir) => ({ on: counterOn(dir), ...counter.info(dir) }));
 ipcMain.handle('counter:set', async (_e, dir, on) => {
   if (!inside(dir)) throw new Error(tr('Outside the project'));
-  settings = { ...settings, counter: [...(settings.counter || []).filter((d) => d !== dir), ...(on ? [dir] : [])] };
-  await fs.writeFile(SETTINGS_FILE(), JSON.stringify(settings, null, 2));
+  const rest = (list) => (list || []).filter((d) => d !== dir);
+  settings = { ...settings, counter: [...rest(settings.counter), ...(on ? [dir] : [])], counterOff: [...rest(settings.counterOff), ...(on ? [] : [dir])] };
+  await saveSettings();
   if (on) { await findRepos(); counter.wake(dir); } else counter.halt(dir);
+});
+ipcMain.handle('counter:teams', () => settings.counterTeams || []);
+/** For all projects of a team, also those that come later. What was chosen for its projects one by one is forgotten. */
+ipcMain.handle('counter:setTeam', async (_e, id, on) => {
+  id = String(id).slice(0, 40);
+  await findRepos();
+  const projects = friends.actions.state().teams.find((t) => t.id === id)?.projects.map((r) => r.toLowerCase()) || [];
+  const dirs = [...localRepos].filter(([, r]) => projects.includes(r.toLowerCase())).map(([d]) => d);
+  const rest = (list) => (list || []).filter((d) => !dirs.includes(d));
+  settings = { ...settings, counter: rest(settings.counter), counterOff: rest(settings.counterOff), counterTeams: [...(settings.counterTeams || []).filter((x) => x !== id), ...(on ? [id] : [])] };
+  await saveSettings();
+  for (const d of dirs) if (counterOn(d)) counter.wake(d); else counter.halt(d);
 });
 /** A message or a proposal from someone in the team. */
 function onCounter(kind, team, item) {
@@ -756,7 +780,7 @@ app.whenReady().then(async () => {
   account.setup({ file: path.join(app.getPath('userData'), 'account'), crypt: safeStorage, fetch: (url, opts) => net.fetch(url, opts), lang, packaged: app.isPackaged });
   friends.setup({ dir: app.getPath('userData'), crypt: safeStorage, account, onMessage: onFriendMessage, onOnline: onFriendOnline, onInvite: onTeamInvite, onPost: (team, item) => findRepos().then(() => counter.onPost(team, item)).catch(() => {}), onChange: (s) => { if (win && !win.isDestroyed()) win.webContents.send('friends', s); } });
   await claudeHooks.start(app.getPath('userData'), onClaudeStatus, (id, a) => win?.webContents.send('claude:activity', id, a), (e, id) => [teamWarning(e), counter.note(projectDir(sessionDirs.get(id)), id)].filter(Boolean).join('\n'));
-  counter.setup({ dir: app.getPath('userData'), friends: friends.actions, dirOf, repoOf: (dir) => localRepos.get(dir) || null, enabled: counterOn, notify: onCounter, workOf: async (dir) => (await gitInfo.work(dir).catch(() => null))?.branch || '' });
+  counter.setup({ dir: app.getPath('userData'), friends: friends.actions, dirOf, repoOf: (dir) => localRepos.get(dir) || null, enabled: counterOn, maybe: counterMaybe, notify: onCounter, workOf: async (dir) => (await gitInfo.work(dir).catch(() => null))?.branch || '' });
   await counter.start();
   await findRepos().catch(() => {});
   setTimeout(shareTokens, 60e3);

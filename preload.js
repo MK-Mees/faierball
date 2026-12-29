@@ -58,6 +58,8 @@ contextBridge.exposeInMainWorld('api', {
   ghGive: (full, login) => ipcRenderer.invoke('gh:give', full, login),
   counterInfo: (dir) => ipcRenderer.invoke('counter:info', dir),
   counterSet: (dir, on) => ipcRenderer.invoke('counter:set', dir, on),
+  counterTeams: () => ipcRenderer.invoke('counter:teams'),
+  counterSetTeam: (id, on) => ipcRenderer.invoke('counter:setTeam', id, on),
   onCounterNote: (cb) => ipcRenderer.on('counter:note', (_e, text) => cb(text)),
   onCounterOpen: (cb) => ipcRenderer.on('counter:open', (_e, repo) => cb(repo)),
   teamFiles: (map) => ipcRenderer.send('team:files', map),

@@ -389,6 +389,15 @@ const answers = async (what, n) => {
     const pressText = (text, box = '#teams-body') => js(`[...document.querySelectorAll('${box} button')].find((b) => b.textContent === '${text}').click()`);
     await until('you see who invites you', () => js(`document.querySelector('.team-row.invited')?.textContent.includes('Kim nodigt je uit')`));
     await pressText('Meedoen');
+    await until('you choose once what you do in this team', () => js(`document.querySelector('[data-pref=tell]')?.checked === true && document.querySelector('[data-pref=counter]')?.checked === false`));
+    if (kim.state.teams[0]?.members.some((m) => !m.me && m.joined)) throw new Error('you are in before you chose');
+    await keep('smoke-join.png');
+    await js(`document.querySelector('[data-pref=counter]').click()`);
+    await pressText('Meedoen');
+    await until('which is kept for the team', async () => (await js(`api.counterTeams().then((x) => x.length)`)) === 1 && (await js(`document.querySelector('[data-pref=counter]')?.checked && !!document.querySelector('#teams-body .team-end')`)));
+    await js(`document.querySelector('[data-pref=counter]').click()`);
+    await until('and can be changed there', async () => (await js(`api.counterTeams().then((x) => x.length)`)) === 0);
+    await js(`document.querySelector('#teams-back').click()`);
     await until('the team is a group on the left', () => js(`[...document.querySelectorAll('.tree-group b')].map((b) => b.textContent).join() === 'Mijn projecten,Frituurclub' && document.querySelector('.tree-away')?.textContent === 'gedeeldOphalen'`));
     await js(`document.querySelector('#teams-close').click()`);
     await pressText('Ophalen', '.tree-away');
@@ -439,6 +448,13 @@ const answers = async (what, n) => {
       await js(`document.querySelector('#ask-ok').click()`);
       await until('and given', () => js(`document.querySelector('#flash').textContent.includes('Kim heeft toegang')`));
     }
+    await js(`document.querySelector('.tg-all').click()`);
+    await until('the settings of the team open from here', () => js(`document.querySelector('#teams-title').textContent === 'Frituurclub' && !!document.querySelector('[data-pref=tell]')`));
+    await js(`document.querySelector('[data-pref=tell]').click()`);
+    await until('not telling the whole team', async () => { await kim.sync(); return !kim.state.teams[0].work.length && (await js(`!document.querySelector('#together .check input').checked`)); });
+    await js(`document.querySelector('[data-pref=tell]').click()`);
+    await until('and telling again', async () => { await kim.sync(); return kim.state.teams[0].work.length === 1; });
+    await js(`document.querySelector('#teams-close').click()`);
     // Claudes that consult each other
     const myId = kim.state.teams[0].members.find((m) => m.me === false).id;
     const asked = await kim.do('teamSay', { id: kimsTeam, repo: 'Team/gedeeld', kind: 'ask', to: myId, text: 'Wat staat er? één 🍟', claude: true });

@@ -183,6 +183,8 @@
     f.addEventListener('submit', (e) => { e.preventDefault(); if (s.value) onpick(s.value); else s.focus(); });
     return f;
   }
+  let opening = null; // a new team that isn't in the list yet: it opens as soon as it is
+  let joining = null; // what you chose in the invitation that is open
   function nameForm(value, action, onsave) {
     const f = make('form', 'row-input');
     const i = make('input');
@@ -193,6 +195,32 @@
     f.append(i, b);
     f.addEventListener('submit', (e) => { e.preventDefault(); if (i.value.trim()) onsave(i.value); });
     return f;
+  }
+
+  /** The choices of the Together tab, for all projects of a team at once. */
+  function choices(prefs, onchange) {
+    const [tell, consult] = window.together.texts();
+    return [['tell', tell], ['counter', consult]].map(([key, text]) => {
+      const l = make('label', 'check team-check');
+      const i = make('input');
+      Object.assign(i, { type: 'checkbox', checked: prefs[key], disabled: busy });
+      i.dataset.pref = key;
+      i.addEventListener('change', () => { prefs[key] = i.checked; onchange?.(prefs); });
+      l.append(i, make('span', '', text));
+      return l;
+    });
+  }
+  /** You were invited: choose once what you share, then join. */
+  function joinParts(t) {
+    const me = t.members.find((m) => m.me);
+    const end = make('div', 'team-end');
+    end.append(button(tr('No thanks'), 'ghost', () => act('teamRemove', { id: t.id, member: me.id })), button(tr('Join'), 'primary', async () => {
+      await window.together.setTeamPrefs(t.id, joining); // before you are in, so nothing is told that you didn't want
+      const r = await act('teamAccept', { id: t.id });
+      if (r?.ok) show(t.id);
+    }));
+    return [make('p', '', tr('{name} invites you', { name: t.members.find((m) => m.role === 'owner')?.username || '' }) + '. ' + tr('Choose once what you do in this team. It counts for all its projects, also new ones. You can change it later, for the team or for one project.')),
+      ...choices(joining), end];
   }
 
   function listParts() {
@@ -209,13 +237,13 @@
       } else {
         const me = t.members.find((m) => m.me);
         const r = row('', nameOf(t), tr('{name} invites you', { name: t.members.find((m) => m.role === 'owner')?.username || '' }),
-          button(tr('Join'), 'primary', () => act('teamAccept', { id: t.id })), button(tr('No thanks'), 'ghost', () => act('teamRemove', { id: t.id, member: me.id })));
+          button(tr('Join'), 'primary', () => { joining = { tell: true, counter: false }; show(t.id); }), button(tr('No thanks'), 'ghost', () => act('teamRemove', { id: t.id, member: me.id })));
         r.classList.add('invited');
         parts.push(r);
       }
     }
     if (!st.teams.length) parts.push(make('p', 'muted', tr('With a team you share projects: everyone sees them on the left and can get them with one click.')));
-    parts.push(make('h4', '', tr('New team')), nameForm('', tr('Create'), async (name) => { const r = await act('teamCreate', { name }); if (r?.ok) show(r.id); }));
+    parts.push(make('h4', '', tr('New team')), nameForm('', tr('Create'), async (name) => { const r = await act('teamCreate', { name }); if (r?.ok) { if (team(r.id)?.joined) show(r.id); else opening = r.id; } }));
     parts.push(make('small', 'muted', tr('🔒 The names of teams and projects are end-to-end encrypted. Our server only knows who is in a team.')));
     return parts;
   }
@@ -246,6 +274,8 @@
       if (mine.length) parts.push(picker('repo', tr('Choose a project on this computer'), mine.map((r) => [r, `${r.split('/')[1]}  (${r.split('/')[0]})`]), tr('Share'), (repo) => act('teamShare', { id: t.id, repo })));
       parts.push(make('small', 'muted', tr('Only projects on GitHub can be shared. GitHub decides who can reach the code: give your team access there too.')));
     }
+
+    parts.push(make('h4', '', tr('For all projects of this team')), ...choices(window.together.teamPrefs(t.id), (prefs) => window.together.setTeamPrefs(t.id, prefs)));
 
     parts.push(make('h4', '', tr('People')));
     for (const m of t.members) {
@@ -290,7 +320,8 @@
     btn.replaceChildren(tr('🧑‍🍳 Teams'), ...(invites ? [make('span', 'fr-count', String(invites))] : []));
     if (el.hidden) return;
     if (!st.me) { close(false); return; }
-    if (openId && !team(openId)?.joined) openId = null;
+    if (opening && team(opening)?.joined) { show(opening); return; }
+    if (openId && !team(openId)?.joined && !(team(openId) && joining)) openId = null;
     const t = team(openId);
     const now = JSON.stringify([openId, st.teams, t && st.people.map((p) => [p.id, p.username, p.status]), here, getting, document.documentElement.lang]);
     if (now === drawn && !force) return;
@@ -303,7 +334,7 @@
     const top = body.scrollTop;
     const kept = body.dataset.id === (openId || '');
     body.dataset.id = openId || '';
-    body.replaceChildren(...(t ? teamParts(t) : listParts()));
+    body.replaceChildren(...(!t ? listParts() : t.joined ? teamParts(t) : joinParts(t)));
     if (!kept) { body.scrollTop = 0; return; }
     for (const [name, value, was] of fields) {
       const f = body.querySelector(`form [name="${name}"]`);
@@ -317,6 +348,8 @@
   async function show(id = null) {
     const was = openId;
     openId = id;
+    opening = null;
+    if (!id || team(id)?.joined) joining = null;
     el.hidden = false;
     error();
     draw(true);
@@ -327,7 +360,7 @@
   function close(focus = true) {
     if (el.hidden) return;
     el.hidden = true;
-    openId = null;
+    openId = opening = null;
     drawn = '';
     body.replaceChildren();
     if (focus) setFocus(focusSide);
@@ -369,7 +402,7 @@
   api.onFriends(update);
   api.onTeamInvite((open) => { if (open) show(); else flash(tr('You are invited to a team. Click your name, then Teams.')); });
   window.teams = {
-    order, group, scan, reveal, marks, problem,
+    order, group, scan, reveal, marks, problem, open: (id) => show(id),
     /** Those you are in, with what the others are working on. */
     all: () => joined().map((t) => ({ ...t, work: work.get(t.id) || [] })),
     here: () => here,

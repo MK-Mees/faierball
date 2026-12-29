@@ -80,7 +80,7 @@ function counter() { const f = require.resolve('../lib/counter'); delete require
     const x = counter();
     c.on = on;
     x.setup({
-      dir: c.dir, friends: c.friends.actions, dirOf: (repo) => (repo.toLowerCase() === 'acme/shop' ? folder : null), repoOf: () => 'Acme/shop', enabled: () => c.on, notify: (kind, t, item) => notes.push([c.user, kind, item.text]), log: (e) => console.log('  ', e.message),
+      dir: c.dir, friends: c.friends.actions, dirOf: (repo) => (repo.toLowerCase() === 'acme/shop' ? folder : null), repoOf: () => 'Acme/shop', enabled: (_d, team) => c.on && (!team || !c.only || c.only === team), notify: (kind, t, item) => notes.push([c.user, kind, item.text]), log: (e) => console.log('  ', e.message),
       ...(!REAL && { run: async (args, input) => {
         asked.push([args, input]);
         // what the closed-off Claude would do: use the address it got
@@ -162,6 +162,15 @@ function counter() { const f = require.resolve('../lib/counter'); delete require
     kim.on = true;
     kimC.wake(dir);
     assert.match((await late).content[0].text, /kleur/);
+    kim.only = 'other team';
+    const n0 = asked.length;
+    const wait1 = tool(annC, 'ask_teammate', { name: 'Kim', question: 'Mag dit?' });
+    mac.on = false;
+    await wait(500);
+    assert.equal(asked.length, n0); // on, but not for the team that asks
+    kim.only = null;
+    kimC.wake(dir);
+    assert.match((await wait1).content[0].text, /kleur/);
     ok('off means off, and what was asked is answered when it goes on');
 
     for (let i = 0; i < 40; i++) { const x = await tool(annC, 'tell_teammates', { message: 'spam' }); if (x.isError) { assert.match(x.content[0].text, /limit/); assert(i < 30); break; } assert(i < 39); }

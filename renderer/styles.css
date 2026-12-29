@@ -829,3 +829,7 @@ button.it-row:hover { background: var(--hover); }
 .it-row :is(.it-what, .it-branch) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .it-what { color: var(--blue); }
 .it-branch { flex: 0 1 auto; margin-left: auto; color: var(--muted); }
+.team-check { display: flex; align-items: flex-start; gap: 9px; padding: 5px 8px; font-size: 12.5px; line-height: 1.5; color: var(--fg-soft); }
+.team-check input { flex-shrink: 0; margin-top: 3px; }
+.tg-all { align-self: flex-start; padding: 0; background: transparent; border: 0; color: var(--blue); font-size: 12px; }
+.tg-all:hover { background: transparent; text-decoration: underline; }

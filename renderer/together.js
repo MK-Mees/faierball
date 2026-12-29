@@ -10,6 +10,8 @@
   let looking = false;
   let again = false;
   let busy = false;
+  const TELL = () => tr('Let them see what I am working on: issue, branch, names of changed files and whether Claude is busy. Never the conversation.');
+  const CONSULT = () => tr('Let our Claudes consult each other. A separate Claude answers questions of the others: it can read this project, but not change or run anything, and no secrets such as .env. That uses your tokens.');
   let talk = []; // what was said about the project on screen
   let counter = { on: false, answers: 0, max: 0, tokens: 0, busy: false };
   let about = null; // the project they are about
@@ -17,8 +19,30 @@
   const make = (tag, cls, text) => { const x = document.createElement(tag); if (cls) x.className = cls; if (text !== undefined) x.textContent = text; return x; };
   const stored = (key, empty) => { try { return JSON.parse(localStorage.getItem(key)) || empty; } catch { return empty; } };
   const same = (a, b) => a.toLowerCase() === b.toLowerCase();
-  const quiet = (p) => stored('quietProjects', []).includes(p);
   const teamsOf = (repo) => (repo ? window.teams.all().filter((t) => t.projects.some((r) => same(r, repo))) : []);
+  const keep = (key, x, on) => localStorage.setItem(key, JSON.stringify([...stored(key, []).filter((y) => y !== x), ...(on ? [x] : [])]));
+  /** Don't tell what you do here? What you chose for the project itself goes first, then what you chose for the team. */
+  function quiet(p, team) {
+    if (stored('quietProjects', []).includes(p)) return true;
+    if (stored('loudProjects', []).includes(p)) return false;
+    const off = stored('quietTeams', []);
+    return team ? off.includes(team) : teamsOf(window.teams.here()[p]).every((t) => off.includes(t.id)) && off.length > 0;
+  }
+  // The same two choices for all projects of a team, also those that come later
+  let counterTeams = [];
+  api.counterTeams().then((x) => { counterTeams = x; });
+  const teamPrefs = (id) => ({ tell: !stored('quietTeams', []).includes(id), counter: counterTeams.includes(id) });
+  async function setTeamPrefs(id, { tell, counter: on }) {
+    const was = teamPrefs(id);
+    if (tell !== was.tell) {
+      keep('quietTeams', id, !tell);
+      for (const [p, repo] of Object.entries(window.teams.here())) if (teamsOf(repo).some((t) => t.id === id)) { keep('quietProjects', p, false); keep('loudProjects', p, false); }
+    }
+    if (on !== was.counter) { await api.counterSetTeam(id, on); counterTeams = await api.counterTeams(); }
+    look();
+    hear();
+  }
+
   /** What others do in this repository now; someone in two of your teams counts once. */
   function others(repo) {
     const list = teamsOf(repo).flatMap((t) => t.work).filter((w) => same(w.repo, repo));
@@ -64,11 +88,11 @@
         const g = await api.gitWork(p).catch(() => null);
         if (!g) continue;
         mine.set(p, g);
-        if (!open || quiet(p)) continue;
+        if (!open || quiet(p)) continue; // quiet for one team only: see below
         const it = issueOf(p, g.branch, projStatus(p));
         work.set(p, { repo, branch: g.branch, files: g.files, claude: projStatus(p), issue: it?.number || null, title: it?.title || '' });
       }
-      for (const t of teams) await api.friends('teamStatus', { id: t.id, projects: [...work.values()].filter((w) => t.projects.some((r) => same(r, w.repo))) });
+      for (const t of teams) await api.friends('teamStatus', { id: t.id, projects: [...work].filter(([p, w]) => !quiet(p, t.id) && t.projects.some((r) => same(r, w.repo))).map(([, w]) => w) });
       warn();
       render();
     } catch {} finally { looking = false; }
@@ -229,7 +253,7 @@
     i.checked = counter.on;
     i.disabled = busy;
     i.addEventListener('change', () => run(async () => { await api.counterSet(p, i.checked); await hear(); }));
-    l.append(i, ' ' + tr('Let our Claudes consult each other. A separate Claude answers questions of the others: it can read this project, but not change or run anything, and no secrets such as .env. That uses your tokens.'));
+    l.append(i, ' ' + CONSULT());
     parts.push(l);
     if (counter.on) {
       const old = tabsOf(p).filter((t) => isClaude(t) && !t.dead && !counter.tabs.includes(t.id));
@@ -340,13 +364,18 @@
         i.type = 'checkbox';
         i.checked = !quiet(p);
         i.addEventListener('change', () => {
-          localStorage.setItem('quietProjects', JSON.stringify(i.checked ? stored('quietProjects', []).filter((x) => x !== p) : [...stored('quietProjects', []), p]));
+          keep('quietProjects', p, !i.checked);
+          keep('loudProjects', p, i.checked);
           look();
         });
-        l.append(i, ' ' + tr('Let them see what I am working on: issue, branch, names of changed files and whether Claude is busy. Never the conversation.'));
+        l.append(i, ' ' + TELL());
         parts.push(l);
         if (!people.some((m) => m.joined)) note(tr('As soon as someone else is in the team, your Claudes can consult each other here.'));
         else if (about === p) parts.push(...claudes(p, repo, teams));
+        const all = make('button', 'tg-all', tr('Set this for all projects of the team'));
+        all.type = 'button';
+        all.addEventListener('click', () => window.teams.open(teams[0].id));
+        parts.push(all);
       }
     }
     const top = el.scrollTop;
@@ -370,7 +399,7 @@
     picked, render: () => { render(true); fadeIn(el, 'none'); look(); hear(); }, focus: () => el.focus(),
     /** Who works on this issue? */
     who: (repo, number) => [...new Set(others(repo).filter((w) => w.issue === number && !w.me).map((w) => `${sign(w)} ${w.username} ⎇ ${w.branch || '?'}`))],
-    bar,
+    bar, teamPrefs, setTeamPrefs, texts: () => [TELL(), CONSULT()],
   };
   api.onCounterNote((text) => { flash(text); hear(); });
   api.onCounterOpen((repo) => {
