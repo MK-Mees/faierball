@@ -699,6 +699,21 @@ function restartTerminal(t) {
   startPty(t).then(() => { renderTree(); renderBars(); });
 }
 
+/** Start a running Claude again in the same tab, with the same conversation. */
+async function restartClaude(t) {
+  if (!t.dead) {
+    if (t.status === 'busy' && !(await ask({ title: tr('Restart Claude?'), body: tr('He is busy. What he is doing now stops; the conversation stays.'), ok: tr('Restart') }))) return;
+    api.ptyKill(t.id);
+    for (let i = 0; i < 50 && !t.dead; i++) await new Promise((r) => setTimeout(r, 100));
+    if (!t.dead || !tabById.has(t.id)) return;
+  }
+  t.term.reset();
+  await startPty(t, t.sessionId);
+  renderTree();
+  renderBars();
+  updateMarks();
+}
+
 api.onPtyData((id, data) => {
   const t = tabById.get(id);
   if (!t?.term) return;

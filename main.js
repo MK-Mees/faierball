@@ -518,6 +518,8 @@ function dirOf(repo) {
   return all.find(counterOn) || all[0] || null;
 }
 const counterOn = (dir) => (settings.counter || []).includes(dir);
+/** The project that a folder is in. */
+const projectDir = (dir) => (dir && inside(dir) ? path.join(settings.root, path.relative(settings.root, dir).split(path.sep)[0]) : dir);
 ipcMain.handle('counter:info', (_e, dir) => ({ on: counterOn(dir), ...counter.info(dir) }));
 ipcMain.handle('counter:set', async (_e, dir, on) => {
   if (!inside(dir)) throw new Error(tr('Outside the project'));
@@ -663,7 +665,7 @@ ipcMain.handle('pty:create', async (_e, { id, cwd, cols, rows, command, resume }
     && about.supported(await Promise.race([claudeVersion(), new Promise((r) => setTimeout(r, 5000, ''))]));
   if (!win) return false;
   const cmd = command === undefined
-    ? claudeHooks.decorate(id, settings.claudeCmd, canResume(cwd, resume) ? resume : null, tell ? about.text() : '', counter.forTab(id, cwd))
+    ? claudeHooks.decorate(id, settings.claudeCmd, canResume(cwd, resume) ? resume : null, tell ? about.text() : '', counter.forTab(id, projectDir(cwd)))
     : command;
   const { file, args } = terminal(cmd);
   const p = pty.spawn(file, args, {
@@ -753,7 +755,7 @@ app.whenReady().then(async () => {
   watchRoot();
   account.setup({ file: path.join(app.getPath('userData'), 'account'), crypt: safeStorage, fetch: (url, opts) => net.fetch(url, opts), lang, packaged: app.isPackaged });
   friends.setup({ dir: app.getPath('userData'), crypt: safeStorage, account, onMessage: onFriendMessage, onOnline: onFriendOnline, onInvite: onTeamInvite, onPost: (team, item) => findRepos().then(() => counter.onPost(team, item)).catch(() => {}), onChange: (s) => { if (win && !win.isDestroyed()) win.webContents.send('friends', s); } });
-  await claudeHooks.start(app.getPath('userData'), onClaudeStatus, (id, a) => win?.webContents.send('claude:activity', id, a), (e, id) => [teamWarning(e), counter.note(sessionDirs.get(id))].filter(Boolean).join('\n'));
+  await claudeHooks.start(app.getPath('userData'), onClaudeStatus, (id, a) => win?.webContents.send('claude:activity', id, a), (e, id) => [teamWarning(e), counter.note(projectDir(sessionDirs.get(id)), id)].filter(Boolean).join('\n'));
   counter.setup({ dir: app.getPath('userData'), friends: friends.actions, dirOf, repoOf: (dir) => localRepos.get(dir) || null, enabled: counterOn, notify: onCounter, workOf: async (dir) => (await gitInfo.work(dir).catch(() => null))?.branch || '' });
   await counter.start();
   await findRepos().catch(() => {});

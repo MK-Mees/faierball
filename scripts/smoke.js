@@ -433,6 +433,24 @@ const answers = async (what, n) => {
     await js(`document.querySelector('#tg-counter').click()`);
     await until('then a separate Claude answers', async () => { await kim.sync(); return kim.do('teamTalk', { repo: 'Team/gedeeld' }).some((x) => x.kind === 'answer' && x.re === asked.id && /Ik lees: 1\t1\r?\n2\tmine/.test(x.text) && x.tokens === 1234); }, 25000);
     await until('and you can read along', () => js(`document.querySelector('.tg-talk').textContent.includes('Ik lees') && document.querySelector('#together').textContent.includes('1 van maximaal 30')`));
+    const again = `[...document.querySelectorAll('#together .tg-person button')].find((b) => b.textContent === 'Herstarten')`;
+    if (!(await js(SCREEN)).includes('HAS-TEAM')) throw new Error('Claude in a shared project has no tools for the team');
+    const gitConfig = path.join(await js('activeTab.path'), '.git', 'config'); // as if he was started before it was shared
+    const remote = fs.readFileSync(gitConfig, 'utf8');
+    fs.writeFileSync(gitConfig, remote.replace(/\[remote [^[]*/, ''));
+    await js('api.repoLocal()');
+    await js('api.counterSet(activeTab.project, false)');
+    await js(`(() => { restartClaude(activeTab); })()`);
+    await until('Claude starts again in the same tab', async () => { if (await shown('#ask')) await js(`document.querySelector('#ask-ok').click()`); const x = await js(SCREEN); return x.includes('FAKE-READY') && !x.includes('HAS-TEAM'); }, 15000);
+    fs.writeFileSync(gitConfig, remote);
+    await js('api.repoLocal()');
+    await js('api.counterSet(activeTab.project, true)');
+    await js(`api.friends('watch', { id: 'x', focused: true })`);
+    await js(`window.together.render()`);
+    await until('a Claude from before can be started again', () => js(`!!${again}`));
+    await js(`${again}.click()`);
+    await until('it asks when he is busy, or starts right away', async () => { if (await shown('#ask')) await js(`document.querySelector('#ask-ok').click()`); return (await js(SCREEN)).includes('HAS-TEAM'); }, 15000);
+    await until('and then it only tells how to ask', () => js(`!${again} && document.querySelector('#together').textContent.includes('Vraag de Claude van Kim')`));
     await kim.do('teamSay', { id: kimsTeam, repo: 'Team/gedeeld', kind: 'request', to: myId, text: 'Voeg een veld toe', claude: true });
     await js(`api.friends('watch', { id: 'x', focused: true })`);
     await until('a proposal waits for you', () => js(`document.querySelectorAll('.tg-do button').length === 2`));

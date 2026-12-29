@@ -197,9 +197,21 @@
     i.id = 'tg-counter';
     i.checked = counter.on;
     i.disabled = busy;
-    i.addEventListener('change', () => run(async () => { await api.counterSet(p, i.checked); await hear(); if (counter.on && tabsOf(p).some((t) => t.kind === 'term' && !t.dead)) flash(tr('Your Claude can ask questions himself from the next time you start him in this project.')); }));
+    i.addEventListener('change', () => run(async () => { await api.counterSet(p, i.checked); await hear(); }));
     l.append(i, ' ' + tr('Let our Claudes consult each other. A separate Claude answers questions of the others: it can read this project, but not change or run anything, and no secrets such as .env. That uses your tokens.'));
     parts.push(l);
+    if (counter.on) {
+      const old = tabsOf(p).filter((t) => isClaude(t) && !t.dead && !counter.tabs.includes(t.id));
+      if (old.length) {
+        const r = make('div', 'tg-person');
+        const b = make('button', 'primary', tr('Restart'));
+        b.type = 'button';
+        b.disabled = busy;
+        b.addEventListener('click', () => run(async () => { for (const t of old) await restartClaude(t); await hear(); }));
+        r.append(make('span', ''), make('span', '', tr('Restart your Claude once, so he can ask questions too. The conversation stays.')), b);
+        parts.push(r);
+      } else parts.push(make('small', 'muted', tr('Just ask it in the chat: "Ask {name}\'s Claude which branch he is on." You see it here too.', { name: teams.flatMap((t) => t.members).find((m) => m.joined && !m.me)?.username || '' })));
+    }
     if (counter.answers) parts.push(make('small', 'muted', tr('Today: {n} of at most {max} answers, {tokens} tokens.', { n: counter.answers, max: counter.max, tokens: counter.tokens.toLocaleString(document.documentElement.lang) })));
     const list = talk.filter((x) => x.kind !== 'taking').slice(-30);
     if (list.length) { const box = make('div', 'tg-talk'); box.append(...list.map((x) => said(p, repo, x))); parts.push(box); }
@@ -302,7 +314,8 @@
         });
         l.append(i, ' ' + tr('Let them see what I am working on: issue, branch, names of changed files and whether Claude is busy. Never the conversation.'));
         parts.push(l);
-        if (about === p && people.some((m) => m.joined)) parts.push(...claudes(p, repo, teams));
+        if (!people.some((m) => m.joined)) note(tr('As soon as someone else is in the team, your Claudes can consult each other here.'));
+        else if (about === p) parts.push(...claudes(p, repo, teams));
       }
     }
     const top = el.scrollTop;

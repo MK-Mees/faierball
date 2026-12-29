@@ -131,15 +131,27 @@ function counter() { const f = require.resolve('../lib/counter'); delete require
     await tool(annC, 'propose_to_teammate', { name: 'Kim', proposal: 'Bouw de API' });
     await until('Kim hears it', () => notes.filter((n) => n[0] === 'Kim').length >= 4); // on both computers
     assert.deepEqual([asked.length, new Set(notes.map((n) => n[1])).size], [1, 2]); // a proposal waits for Kim
-    const n = kimC.note(dir);
-    assert(n.includes('2 new messages') && !n.includes('Migratie') && !kimC.note(dir));
+    assert.equal(kimC.note(dir, 't1'), ''); // a Claude without the tools can't read them
+    kimC.forTab('t1', dir);
+    const n = kimC.note(dir, 't1');
+    assert(n.includes('2 new messages') && !n.includes('Migratie') && !kimC.note(dir, 't1'));
     ok('messages and proposals wait for the person; Claude only hears that they are there');
 
     kim.on = mac.on = false;
     const late = tool(annC, 'ask_teammate', { name: 'Kim', question: 'En nu dan?' });
     await wait(500);
     assert.equal(asked.length, 1);
-    assert.equal(kimC.forTab('t9', dir), null);
+    ann.on = false;
+    assert.match((await tool(annC, 'teammates')).content[0].text, /off for this project/); // has the tools, to be used once it is on
+    ann.on = true;
+    const early = counter();
+    let on = true;
+    early.setup({ dir: ann.dir, friends: { state: () => ({ teams: [] }) }, repoOf: () => 'Acme/shop', enabled: () => on });
+    await early.start();
+    assert(early.forTab('t1', dir)); // on, but the teams are not known yet: right after starting
+    on = false;
+    assert.equal(early.forTab('t1', dir), null);
+    early.stop();
     kim.on = true;
     kimC.wake(dir);
     assert.match((await late).content[0].text, /kleur/);
