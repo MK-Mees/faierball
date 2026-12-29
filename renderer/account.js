@@ -21,6 +21,7 @@
   function draw() {
     const a = st.account;
     btn.hidden = !st.enabled;
+    $('#logout-btn').hidden = !a;
     const face = document.createElement('span');
     face.className = 'avatar';
     face.textContent = iconOf(a?.icon);
@@ -218,11 +219,15 @@
   onSubmit(forms.password, 'password', () => { openPane(null); flash(tr('Password changed. Other devices have been logged out.')); }, same(forms.password));
   onSubmit(forms.remove, 'remove', () => { mode = 'register'; close(true); lock(); flash(tr('Your account has been deleted.')); });
 
-  $('#acc-logout').addEventListener('click', async () => {
+  async function logout() {
     st = await api.account('logout');
     mode = 'login';
     close(true);
     lock();
+  }
+  $('#acc-logout').addEventListener('click', logout);
+  $('#logout-btn').addEventListener('click', async () => {
+    if (await ask({ title: tr('Log out?'), body: tr('Your messages stay on this computer, and Claude goes on with what he is doing.'), ok: tr('Log out') })) logout();
   });
 
   function open() {

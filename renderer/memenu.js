@@ -1,5 +1,5 @@
 /* global $ */
-// The menu above your name: account, friends and settings. The items themselves work in account.js, friends.js and renderer.js.
+// The menu above your name: account, friends, settings and logging out. The items themselves work in account.js, friends.js and renderer.js.
 (() => {
   const btn = $('#account-btn');
   const menu = $('#me-menu');

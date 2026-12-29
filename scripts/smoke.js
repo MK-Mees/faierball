@@ -241,10 +241,10 @@ const answers = async (what, n) => {
     // the menu above your name
     const key = (k) => js(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: '${k}', bubbles: true, cancelable: true }))`);
     await press('#account-btn');
-    await until('your name opens a menu', () => js(`document.querySelectorAll('#me-menu button:not([hidden])').length === 4 && document.activeElement.id === 'account-open'`));
+    await until('your name opens a menu', () => js(`document.querySelectorAll('#me-menu button:not([hidden])').length === 5 && document.activeElement.id === 'account-open'`));
     await keep('smoke-menu.png');
     await key('ArrowUp');
-    if ((await js('document.activeElement.id')) !== 'settings-btn') throw new Error('the arrow keys do not work in the menu');
+    if ((await js('document.activeElement.id')) !== 'logout-btn') throw new Error('the arrow keys do not work in the menu');
     await key('Escape');
     if ((await shown('#me-menu')) || (await js('document.activeElement.id')) !== 'account-btn') throw new Error('Escape does not close the menu');
     await press('#account-btn');
@@ -541,8 +541,16 @@ const answers = async (what, n) => {
     await fill('reset', { code: '012345', password: 'nieuw12345', again: 'nieuw12345' });
     await until('and you are in with a new password', () => js(`!document.querySelector('#app').inert && document.querySelector('#me-label').textContent === '🦉Mees'`));
     if (await js(`[...document.querySelectorAll('#account [type=password], #account [name=code]')].some((x) => x.value)`)) throw new Error('passwords stay in the page');
-    await js(`document.querySelector('#account-open').click()`);
-    await js(`document.querySelector('#acc-logout').click()`);
+    await press('#account-btn');
+    await press('#logout-btn');
+    await until('logging out from the menu asks first', () => shown('#ask'));
+    await press('#ask-cancel');
+    await sleep(200);
+    if (await js(`document.querySelector('#app').inert`)) throw new Error('cancel logs out anyway');
+    await press('#account-btn');
+    await press('#logout-btn');
+    await until('and again', () => shown('#ask'));
+    await press('#ask-ok');
     await until('locked again', () => shown('#acc-login'));
     server.closeAllConnections();
     await new Promise((r) => server.close(r));
