@@ -490,6 +490,7 @@ async function ghApi(apiPath) {
 async function ghSend(method, apiPath, body) {
   const r = await fetch('https://api.github.com/' + apiPath, { method, headers: await ghHeaders(), body: body && JSON.stringify(body) });
   if (!r.ok) throw await ghError(r);
+  return r.json().catch(() => null);
 }
 
 const LOGIN = /^[a-z\d](?:[a-z\d-]{0,38})$/i;
@@ -538,6 +539,28 @@ ipcMain.handle('counter:chat', async (_e, dir, team, text) => {
   const item = r.ok && /(^|[^\w@])@claude\b/i.test(text) && friends.actions.teamTalk({ repo }).find((x) => x.id === r.id);
   if (item) counter.group(dir, team, item);
   return r;
+});
+/** Put an issue that Claude wrote in the chat on GitHub, in the name of who clicks. */
+ipcMain.handle('counter:issue', async (_e, dir, team, id) => {
+  if (!inside(dir)) throw new Error(tr('Outside the project'));
+  const repo = (await findRepos()).get(dir);
+  checkRepo(repo || '');
+  const about = () => friends.actions.teamTalk({ repo }).filter((x) => x.team === team);
+  const say = (d) => friends.actions.teamSay({ id: team, repo, re: id, ...d });
+  const item = about().find((x) => x.id === id && x.kind === 'issue');
+  if (!item?.title) throw new Error(tr('That is no longer there.'));
+  // Two people can click at the same time: only the one that the server heard first goes on
+  const claimed = await say({ kind: 'taking' });
+  if (!claimed.ok) throw new Error(tr('The fAIerball server can\'t be reached. Try again later.'));
+  const said = about().filter((x) => x.re === id);
+  if (said.some((x) => x.kind === 'made' && x.ok)) return null;
+  const failed = said.findLast((x) => x.kind === 'made')?.n || 0;
+  if (said.find((x) => x.kind === 'taking' && x.n > failed && x.at > Date.now() - 60e3)?.id !== claimed.id) return null;
+  try {
+    const made = await ghSend('POST', `repos/${repo}/issues`, { title: item.title, body: item.text });
+    await say({ kind: 'made', number: made.number });
+    return { number: made.number, title: made.title, url: made.html_url };
+  } catch (e) { await say({ kind: 'made', ok: false }); throw e; }
 });
 ipcMain.handle('counter:stop', (_e, dir) => counter.halt(dir));
 async function openIssues(repo) {

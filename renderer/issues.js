@@ -518,6 +518,9 @@
     project: () => (panel.hidden ? null : st.project),
     kind: () => st.kind,
     toClaude,
+    follow: (p) => { if (p !== st.project) setProject(p); },
+    pickUp,
+    refresh: () => { if (st.repo) loadList(); },
     md,
     titleOf: (number) => st.items.find((i) => i.number === number)?.title || '',
     /** Someone started on an issue, or stopped. */

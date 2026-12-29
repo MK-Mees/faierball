@@ -36,8 +36,8 @@ if (process.argv.includes('-p')) { // the closed-off one that answers a teammate
   let q = '';
   process.stdin.on('data', (d) => { q += d; }).on('end', async () => {
     const url = JSON.parse(fs.readFileSync(process.argv[process.argv.indexOf('--mcp-config') + 1], 'utf8')).mcpServers.team.url;
-    const t = await (await fetch(url, { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: q.includes('<chat>') ? { name: 'teammates', arguments: {} } : { name: 'read_file', arguments: { file: 'a.txt' } } }) })).text();
-    console.log(JSON.stringify({ result: (process.argv.includes('--tools=') && q.includes('Wat staat er? één 🍟') ? 'Ik lees: ' : q.includes('Mees: Hoi Kim') && q.includes('Kim: Hoi! Ik doe') ? '**Zo zit het:** ' : 'FOUT ') + JSON.parse(/data: (.*)/.exec(t)[1]).result.content[0].text, usage: { input_tokens: 1000, output_tokens: 234 } }));
+    const t = await (await fetch(url, { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: q.includes('<chat>') ? (q.split('<question')[1].includes('maak') ? { name: 'propose_issue', arguments: { title: 'Migratie naar de cloud', body: 'Alles **over**' } } : { name: 'teammates', arguments: {} }) : { name: 'read_file', arguments: { file: 'a.txt' } } }) })).text();
+    console.log(JSON.stringify({ result: (process.argv.includes('--tools=') && q.includes('Wat staat er? één 🍟') ? 'Ik lees: ' : q.includes('Mees: Hoi Kim') && q.includes('Kim: Hoi! Ik doe') ? '**Zo zit het:** ' : q.includes('<question from="Mees">') ? 'Kaartje: ' : 'FOUT ') + JSON.parse(/data: (.*)/.exec(t)[1]).result.content[0].text, usage: { input_tokens: 1000, output_tokens: 234 } }));
   });
   return;
 }
@@ -145,6 +145,7 @@ const repo = (owner, name, more) => ({ full_name: owner + '/' + name, name, owne
 const issue = { number: 7, title: 'Inloggen', state: 'open', user: { login: 'kim' }, comments: 0, labels: [], assignees: [], created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z', html_url: 'https://github.com/Team/gedeeld/issues/7' };
 const given = [];
 globalThis.fetch = async (url, o) => (String(url).includes('/repos/Team/gedeeld/issues?') ? Response.json([issue])
+  : String(url).endsWith('/repos/Team/gedeeld/issues') && o.method === 'POST' ? (issue.number === 7 ? Response.json({ number: 21, title: JSON.parse(o.body).title, html_url: 'https://github.com/Team/gedeeld/issues/21' }, { status: 201 }) : null)
   : String(url).includes('/repos/Team/gedeeld/collaborators/') ? (o.method === 'PUT' ? (given.push(url), new Response(null, { status: 204 })) : new Response(given.length ? null : '{}', { status: given.length ? 204 : 404 }))
   : String(url).startsWith('https://api.github.com/user/repos') ? Response.json([repo('Team', 'gedeeld'), repo('Mees', 'hobby', { private: false }), repo('Team', 'weg', { archived: true }), repo('Team', 'bestaatniet')]) : real.fetch(url, o));
 `);
@@ -497,12 +498,31 @@ const answers = async (what, n) => {
     await kim.do('teamSay', { id: kimsTeam, repo: 'Team/gedeeld', kind: 'chat', text: 'Hoi! Ik doe het inloggen <b>nu</b>' });
     await js(`api.friends('watch', { id: 'x', focused: true })`);
     await until('the tab tells that there is a message', () => js(`document.querySelector('#cnt-together').textContent.startsWith('💬')`));
-    await js(`issuesPanel.switchKind('together')`);
+    await until('and so does the project on the left', () => js(`[...document.querySelectorAll('.cook-news')].filter((b) => !b.hidden).map((b) => b.textContent.replace(/[12]$/, 'n')).join() === '💬 n'`)); // 2 when the proposal wasn't seen yet
+    await keep('smoke-news.png');
+    await js(`[...document.querySelectorAll('.cook-news')].find((b) => !b.hidden).click()`);
     await until('which you read there, as text', () => js(`document.querySelector('.tg-talk').textContent.includes('inloggen <b>nu</b>')`));
     await js(`window.dispatchEvent(new Event('focus'))`);
     await chatType('@claude welke branche staat Kim nu?');
     await until('and @claude knows what everyone does', async () => { const x = (await kimTalk()).find((y) => y.kind === 'answer' && !y.to); return x && x.text.startsWith('**Zo zit het:** Kim: branch 7-inloggen') && x.tokens === 1234; }, 25000);
     await until('which everyone sees', () => js(`(() => { const x = document.querySelector('.tg-say.claude'); return !!x && x.querySelector('.tg-md strong, .tg-md b')?.textContent === 'Zo zit het:' && !x.textContent.includes('denkt na') && document.querySelector('.tg-at').textContent === '@claude' && getComputedStyle(x.querySelector('.tg-md p')).textAlign !== 'center' && document.querySelector('.tg-used').textContent.includes('1.234 tokens'); })()`));
+    await until('then the badge is gone', () => js(`[...document.querySelectorAll('.cook-news')].every((b) => b.hidden)`));
+    await chatType('@claude maak hier een issue van');
+    await until('Claude makes a card of an issue', () => js(`document.querySelector('.tg-new')?.textContent.includes('Migratie naar de cloud') && document.querySelectorAll('.tg-new button').length === 3`), 25000);
+    // in a narrow panel, with long names, everything stays in view
+    await kim.do('teamStatus', { id: kimsTeam, projects: [{ repo: 'Team/gedeeld', branch: 'feature/een-hele-lange-branch-zonder-spaties-want-die-bestaan-ook', issue: 7, title: 'Een lange titel van een issue die nooit op een regel past', files: ['a.txt', 'app/Http/Controllers/Auth/EenHeleLangeBestandsnaamController.php'], claude: 'waiting' }] });
+    await kim.do('teamSay', { id: kimsTeam, repo: 'Team/gedeeld', kind: 'chat', text: 'https://example.com/' + 'lang'.repeat(40) });
+    await js(`api.friends('watch', { id: 'x', focused: true })`);
+    await until('the long message is there', () => js(`document.querySelector('.tg-talk').textContent.includes('langlang') && document.querySelector('.tg-now').textContent.includes('lange titel')`));
+    const wide = await js(`(() => { const panel = document.querySelector('#issues'); const was = panel.style.width; const out = []; for (const w of [260, 280, 380]) { panel.style.width = w + 'px'; const r = panel.getBoundingClientRect(); for (const x of document.querySelectorAll('#together *, .iss-kinds *')) { const b = x.getBoundingClientRect(); if (b.width && !x.closest('pre, .tg-file') && (b.right > r.right + 1 || b.left < r.left - 1)) out.push(w + ' ' + x.tagName + '.' + x.className + ' ' + Math.round(b.right - r.right)); } } const c = document.querySelector('.tg-claude'); if (c.scrollWidth > c.clientWidth + 1) out.push('status cut off'); if (panel.getBoundingClientRect().right > innerWidth + 1) out.push('panel outside the window'); panel.style.width = '280px'; return out.slice(0, 8).join(' | '); })()`);
+    await js(`document.querySelector('#friends').style.visibility = 'hidden'`);
+    await keep('smoke-narrow.png');
+    await js(`document.querySelector('#friends').style.visibility = ''; document.querySelector('#issues').style.width = ''`);
+    if (wide) throw new Error('this falls out of the panel: ' + wide);
+    if (!built) {
+      await js(`document.querySelector('.tg-new button.primary').click()`);
+      await until('one click puts it on GitHub', async () => (await kimTalk()).some((x) => x.kind === 'made' && x.number === 21) && (await js(`document.querySelector('.tg-new').textContent.includes('#21 Migratie') && document.querySelector('.tg-new').textContent.includes('Door jou aangemaakt')`)));
+    }
     await js(`document.querySelector('#friends').style.visibility = 'hidden'; document.querySelector('.tg-talk').scrollTop = 1e6`);
     await until('the ball spins behind Claude', () => js(`[...document.querySelectorAll('.chat-bg.ball i')].some((i) => i.offsetWidth > 200 && getComputedStyle(i).animationName === 'spin')`));
     await keep('smoke-counter.png');

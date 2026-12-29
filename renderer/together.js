@@ -1,4 +1,4 @@
-/* global $, tr, api, flash, tabsOf, isClaude, restartClaude, projStatus, fadeIn */
+/* global $, tr, api, flash, setFocus, tabsOf, isClaude, restartClaude, projStatus, fadeIn */
 // The Together tab: who else is working on this project, on what, and in which files, and the chat of the team, in which @claude
 // calls the shared Claude (lib/counter.js). Tells the team the same about you.
 (() => {
@@ -147,6 +147,7 @@
     }
     c.append(what);
     what.append(make('span', 'tg-branch', '⎇ ' + (w.branch || '?')));
+    what.lastChild.title = w.branch;
     const both = w.me ? [] : clash(p, w);
     if (both.length) c.append(make('div', 'tg-warn', '⚠ ' + (both.length === 1 ? tr('You are both working in this file. Agree on who does what.') : tr('You are both working in {n} files. Agree on who does what.', { n: both.length }))));
     if (w.files.length) {
@@ -221,7 +222,8 @@
     top.append(make('b', '', '✨ Claude'), make('small', '', a ? `${time(a.at)}${a.tokens ? ` · ${num(a.tokens)} tokens` : ''}` : tr('is thinking…')));
     b.append(top);
     if (a) b.append(rich(a.text));
-    b.append(...talk.filter((x) => x.kind === 'ask' && x.re === q?.id).map((x) => consult(t, x)));
+    const its = talk.filter((x) => q && x.re === q.id);
+    b.append(...its.filter((x) => x.kind === 'ask').map((x) => consult(t, x)), ...its.filter((x) => x.kind === 'issue').map((x) => issueCard(p, t, x)));
     if (!a && q.me && q.here) {
       const stop = make('button', 'ghost', tr('Stop'));
       stop.type = 'button';
@@ -229,6 +231,46 @@
       b.append(stop);
     }
     return b;
+  }
+  /** An issue that Claude wrote: one click puts it on GitHub. */
+  function issueCard(p, t, x) {
+    const c = make('div', 'tg-new');
+    const about = talk.filter((y) => y.re === x.id);
+    const made = about.find((y) => y.kind === 'made' && y.ok);
+    const failed = about.findLast((y) => y.kind === 'made')?.n || 0;
+    const going = about.some((y) => y.kind === 'taking' && y.n > failed && Date.now() - y.at < 60e3);
+    const no = about.some((y) => y.kind === 'reply');
+    const d = make('details');
+    d.open = opened.has(x.id);
+    d.addEventListener('toggle', () => opened[d.open ? 'add' : 'delete'](x.id));
+    d.append(make('summary', '', '📋 ' + (made ? `#${made.number} ` : '') + x.title), rich(x.text));
+    c.append(d);
+    const box = make('div', 'tg-do');
+    const add = (text, cls, f) => { const b = make('button', cls, text); b.type = 'button'; b.disabled = busy; b.addEventListener('click', f); box.append(b); };
+    const create = (pick) => run(async () => {
+      const it = await api.counterIssue(p, t.id, x.id);
+      await hear();
+      if (!it) { flash(tr('Someone else was just ahead of you.')); return; }
+      flash(tr('Issue #{number} is on GitHub ✓', { number: it.number }));
+      window.issuesPanel.refresh();
+      if (pick) await window.issuesPanel.pickUp({ ...it, isPR: false });
+    });
+    if (made) {
+      c.append(make('small', 'muted', made.me ? tr('✓ Created by you') : tr('✓ Created by {name}', { name: made.username })));
+      add(tr('Open'), 'ghost', () => window.issuesPanel.open(made.number));
+      const repo = window.teams.here()[p];
+      if (!others(repo).some((w) => w.issue === made.number)) add('▶ ' + tr('Pick up with Claude'), 'ghost', () => window.issuesPanel.pickUp({ number: made.number, title: x.title, url: `https://github.com/${repo}/issues/${made.number}`, isPR: false }));
+    } else if (going) c.append(make('small', 'tg-wait', tr('Being created…')));
+    else if (no) c.append(make('small', 'muted', tr('Not needed')));
+    else {
+      add(tr('Create issue'), 'primary', () => create(false));
+      add(tr('Create and pick up'), '', () => create(true));
+      add('✕', 'ghost', () => run(async () => { await api.friends('teamSay', { id: t.id, repo: x.repo, kind: 'reply', re: x.id, ok: false, text: tr('Not needed') }); await hear(); }));
+      box.lastChild.title = tr('Not needed');
+      box.lastChild.setAttribute('aria-label', box.lastChild.title);
+    }
+    if (box.children.length) c.append(box);
+    return c;
   }
   function said(p, repo, t, x) {
     if (x.kind === 'ask') return consult(t, x);
@@ -238,7 +280,7 @@
     const to = x.to && memberOf(t, x.to);
     top.append(make('span', '', x.claude ? '✳' : window.teams.icon(m?.icon)), make('b', '', nameOf(x) + (to ? ' → ' + (to.me ? tr('you') : to.username) : '')), make('small', '', ({ tell: '📣 ', request: '💡 ', reply: '↩ ' }[x.kind] || '') + time(x.at)));
     b.append(top, x.claude ? rich(x.text) : plain(t, x.text));
-    if (x.kind === 'request' && to?.me && !x.me && !talk.some((y) => y.re === x.id && y.kind === 'reply')) {
+    if (x.kind === 'request' && to?.me && (!x.me || x.re) && !talk.some((y) => y.re === x.id && y.kind === 'reply')) {
       const box = make('div', 'tg-do');
       const reply = (ok, text) => run(async () => { const a = await api.friends('teamSay', { id: x.team, repo, kind: 'reply', re: x.id, to: x.member, ok, text }); if (!a.ok) throw new Error(window.teams.problem(a)); await hear(); });
       const yes = make('button', 'primary', tr('Give to Claude'));
@@ -247,7 +289,7 @@
       yes.disabled = no.disabled = busy;
       yes.addEventListener('click', async () => {
         await reply(true, tr('I am on it 👍'));
-        await window.issuesPanel.toClaude(p, tr('{name} proposes this for our project. Look at it critically first, and tell me your plan before you change anything:', { name: x.username }) + ' ' + x.text.replace(/\s*\n\s*/g, ' '), false);
+        await window.issuesPanel.toClaude(p, (x.me ? tr('Claude proposes this in the chat of our team. Look at it critically first, and tell me your plan before you change anything:') : tr('{name} proposes this for our project. Look at it critically first, and tell me your plan before you change anything:', { name: x.username })) + ' ' + x.text.replace(/\s*\n\s*/g, ' '), false);
         flash(tr('It is ready in Claude. Read it, and press Enter to send it.'));
       });
       no.addEventListener('click', () => reply(false, tr('Not now.')));
@@ -263,7 +305,7 @@
     const parts = [];
     for (const x of list) {
       const q = byId.get(x.re);
-      if (x.kind === 'taking' || (q && q.kind === 'ask') || (x.kind === 'ask' && q)) continue; // shown with what it belongs to
+      if (['taking', 'issue', 'made'].includes(x.kind) || q?.kind === 'issue' || (q && q.kind === 'ask') || (x.kind === 'ask' && q)) continue; // shown with what it belongs to
       if (x.kind === 'answer') { if (!x.to) parts.push(shared(p, t, q, x)); continue; }
       parts.push(said(p, repo, t, x));
     }
@@ -322,10 +364,9 @@
 
   /** What others said since you last looked. */
   const seenKey = (t, repo) => `${t.id} ${repo.toLowerCase()}`;
-  const forAll = (x) => !x.me && (x.kind === 'chat' || x.kind === 'tell' || x.kind === 'request' || (x.kind === 'answer' && !x.to));
   function unread(repo) {
     const seen = stored('talkSeen', {});
-    return teamsOf(repo).reduce((n, t) => n + talk.filter((x) => x.team === t.id && forAll(x) && x.n > (seen[seenKey(t, repo)] || 0)).length, 0);
+    return teamsOf(repo).reduce((n, t) => n + (t.news[repo.toLowerCase()] || []).filter((x) => x > (seen[seenKey(t, repo)] || 0)).length, 0);
   }
   function read(t, repo) {
     const last = talk.filter((x) => x.team === t.id).at(-1)?.n || 0;
@@ -333,6 +374,8 @@
     if (last <= (seen[seenKey(t, repo)] || 0)) return;
     seen[seenKey(t, repo)] = last;
     localStorage.setItem('talkSeen', JSON.stringify(seen));
+    window.teams.marks();
+    window.kitchen.render();
   }
 
   function share(p, repo) {
@@ -372,7 +415,7 @@
     const open = window.issuesPanel?.kind() === 'together';
     if (open && team && about === p && document.hasFocus()) read(team, repo);
     const all = others(repo);
-    const news = about === p ? unread(repo) : 0;
+    const news = unread(repo);
     cnt.textContent = news ? `💬 ${news}` : all.length || '';
     cnt.classList.toggle('warn', news > 0 || all.some((w) => !w.me && clash(p, w).length));
     if (!open) return;
@@ -445,7 +488,7 @@
     if (typing) { input.focus({ preventScroll: true }); input.setSelectionRange(...typing); }
   }
 
-  document.addEventListener('teamschange', () => { warn(); render(); bar(); hear(); window.issuesPanel?.redraw(); });
+  document.addEventListener('teamschange', () => { warn(); render(); bar(); hear(); window.kitchen.render(); window.issuesPanel?.redraw(); });
   document.addEventListener('ctxchange', () => setTimeout(() => { render(); bar(); hear(); if (window.issuesPanel?.kind() === 'together') look(); }, 300));
   document.addEventListener('claudedone', look);
   document.addEventListener('langchange', () => { render(true); bar(); });
@@ -454,7 +497,7 @@
     picked, render: () => { render(true); fadeIn(el, 'none'); look(); hear(); }, focus: () => (el.contains(input) ? input : el).focus(),
     /** Who works on this issue? */
     who: (repo, number) => [...new Set(others(repo).filter((w) => w.issue === number && !w.me).map((w) => `${sign(w)} ${w.username} ⎇ ${w.branch || '?'}`))],
-    bar, teamPrefs, setTeamPrefs, texts: () => [TELL(), CONSULT()],
+    bar, unread, open: (p) => open(p), teamPrefs, setTeamPrefs, texts: () => [TELL(), CONSULT()],
   };
   api.onCounterNote((text, repo) => {
     const p = window.issuesPanel?.project();
@@ -462,12 +505,17 @@
     hear();
   });
   window.addEventListener('focus', () => render());
-  api.onCounterOpen((repo) => {
-    const p = Object.keys(window.teams.here()).find((d) => same(window.teams.here()[d], repo));
-    if (!p) return;
+  /** The chat of this project. */
+  function open(p) {
+    setFocus('tree'); // the panel follows what is selected there
     window.teams.reveal(p);
     window.issuesPanel.show();
+    window.issuesPanel.follow(p);
     window.issuesPanel.switchKind('together');
+  }
+  api.onCounterOpen((repo) => {
+    const p = Object.keys(window.teams.here()).find((d) => same(window.teams.here()[d], repo));
+    if (p) open(p);
   });
   setTimeout(look, 1500);
 })();

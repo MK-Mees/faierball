@@ -143,10 +143,13 @@
     let e = cards.get(node.path);
     if (!e) {
       e = elem('row project cook', '<span class="ball"><i></i><i></i><i></i><span class="disc"></span></span>'
-        + '<div class="cook-main"><div class="cook-top"><b></b><span class="mark "></span><time></time><span class="play">▶</span></div><div class="cook-list"></div><div class="files"><span class="tw"></span><span></span></div></div>');
+        + '<div class="cook-main"><div class="cook-top"><b></b><button type="button" class="cook-news" tabindex="-1" hidden></button><span class="mark "></span><time></time><span class="play">▶</span></div><div class="cook-list"></div><div class="files"><span class="tw"></span><span></span></div></div>');
       const disc = e.querySelector('.disc');
       disc.textContent = initials(node.name);
       disc.style.setProperty('--hue', hue(node.name));
+      const news = e.querySelector('.cook-news'); // straight to the chat of the team
+      for (const x of ['mousedown', 'dblclick']) news.addEventListener(x, (ev) => ev.stopPropagation());
+      news.addEventListener('click', (ev) => { ev.stopPropagation(); window.together.open(node.path); });
       cards.set(node.path, e);
     }
     draw(node, e);
@@ -163,6 +166,11 @@
     const mark = e.querySelector('.mark');
     const status = projStatus(node.path);
     if (mark.className !== 'mark ' + status) mark.outerHTML = markHtml(status);
+    const n = window.together?.unread(window.teams.here()[node.path]) || 0;
+    const news = e.querySelector('.cook-news');
+    news.hidden = !n;
+    put(news, `💬 ${n}`);
+    if (n) news.title = n === 1 ? tr('1 new message in Together') : tr('{n} new messages in Together', { n });
     put(e.querySelector('time'), first?.since ? ago(Date.now() - first.since) : '');
     const play = e.querySelector('.play');
     play.hidden = !!first;

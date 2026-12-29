@@ -88,10 +88,12 @@ function counter() { const f = require.resolve('../lib/counter'); delete require
         const call = async (method, params) => { const t = await (await fetch(url, { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) })).text(); return JSON.parse(t.startsWith('{') ? t : /data: (.*)/.exec(t)[1]).result; };
         const tools = (await call('tools/list')).tools.map((t) => t.name);
         if (tools.includes('ask_teammate')) { // the shared Claude
-          assert.deepEqual(tools, ['teammates', 'ask_teammate', 'open_issues', 'list_files', 'read_file', 'search']);
-          assert((await call('tools/call', { name: 'propose_to_teammate', arguments: { name: 'Kim', proposal: 'x' } })).isError);
+          assert.deepEqual(tools, ['teammates', 'ask_teammate', 'open_issues', 'list_files', 'read_file', 'search', 'propose_issue', 'propose_to_teammate']);
+          assert((await call('tools/call', { name: 'tell_teammates', arguments: { message: 'x' } })).isError);
           assert((await call('tools/call', { name: 'read_file', arguments: { file: '.env' } })).isError);
           const use = async (name, a = {}) => (await call('tools/call', { name, arguments: a })).content[0].text;
+          await use('propose_issue', { title: 'Donkere kleuren', body: 'Met ghp_' + 'a1B2'.repeat(9) });
+          await use('propose_to_teammate', { name: 'Kim', proposal: 'Pak #4 op' });
           return { text: [await use('teammates'), await use('open_issues'), await use('ask_teammate', { name: 'Kim', question: 'Welke velden?' })].join('\n'), tokens: 99 };
         }
         assert.deepEqual(tools, ['list_files', 'read_file', 'search']);
@@ -168,9 +170,17 @@ function counter() { const f = require.resolve('../lib/counter'); delete require
     const asking = asked[before][1];
     assert(asking.includes('Kim: Ik doe de kleuren') && asking.split('<chat>').length === 2 && asking.split('</question>').length === 2);
     assert.equal(talk(ann).find((x) => x.kind === 'ask' && x.re === q.id).text, 'Welke velden?');
+    const card = talk(ann).find((x) => x.kind === 'issue');
+    assert(card.re === q.id && card.title === 'Donkere kleuren' && card.text === 'Met [hidden]');
+    assert.equal(talk(ann).find((x) => x.kind === 'request' && x.re === q.id).text, 'Pak #4 op');
     await until('Kim reads the answer', () => talk(kim).some((x) => x.id === a2.id));
     assert(notes.some((n) => n[0] === 'Kim' && n[1] === 'chat') && !notes.some((n) => n[2] === a2.text));
+    kimC.note(dir, 't1'); // the task
+    await chat(ann, 'Mooi');
+    await kim.sync();
     assert.equal(kimC.note(dir, 't1'), ''); // people talking is not for your own Claude
+    const heard = kim.state.teams.find((t) => t.id === T).news['acme/shop'];
+    assert(heard.includes(talk(kim).at(-1).n) && !talk(kim).some((x) => x.me && heard.includes(x.n)));
     await kim.do('teamStatus', { id: T, projects: [{ repo: 'Acme/shop', branch: 'feature-kleur', issue: null, title: '', files: [], claude: 'busy', answers: false }] });
     await ann.sync();
     assert.match((await tool(annC, 'ask_teammate', { name: 'Kim', question: 'En nu?' })).content[0].text, /has not allowed/);

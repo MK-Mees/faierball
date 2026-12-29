@@ -95,8 +95,10 @@
   function info(g) {
     const names = new Set(g.teams.flatMap((t) => t.members).filter((m) => m.joined).map((m) => m.username));
     const now = new Set(g.teams.flatMap((t) => work.get(t.id) || []).filter((w) => !w.me).map((w) => w.username));
-    return (now.size ? `🟢 ${now.size}  ` : '') + '👥 ' + names.size;
+    const unread = folded.has(g.id) ? rootNodes.filter((n) => idOf(n.path) === g.id).reduce((n, x) => n + (window.together?.unread(here[x.path]) || 0), 0) : 0;
+    return (unread ? `💬 ${unread}  ` : '') + (now.size ? `🟢 ${now.size}  ` : '') + '👥 ' + names.size;
   }
+  let news = new Map(); // team -> what others said, see newsOf() in lib/teams.js
   const heads = new Map(); // kept, so a click survives a redraw
   function head(id, name, info) {
     let h = heads.get(id);
@@ -408,7 +410,8 @@
   async function update(next) {
     const all = next.me ? next.teams || [] : [];
     work = new Map(all.map((t) => [t.id, t.work || []]));
-    st = { ...next, teams: all.map(({ work: _, said: __, ...t }) => t) }; // what people do changes all the time, and isn't about the team
+    news = new Map(all.map((t) => [t.id, t.news || {}]));
+    st = { ...next, teams: all.map(({ work: _, said: __, news: ___, ...t }) => t) }; // what people do changes all the time, and isn't about the team
     draw();
     const now = JSON.stringify(st.teams);
     const doing = JSON.stringify([[...work], all.map((t) => t.said)]);
@@ -424,7 +427,7 @@
   window.teams = {
     order, group, scan, reveal, marks, problem, open: (id) => show(id),
     /** Those you are in, with what the others are working on. */
-    all: () => joined().map((t) => ({ ...t, work: work.get(t.id) || [] })),
+    all: () => joined().map((t) => ({ ...t, work: work.get(t.id) || [], news: news.get(t.id) || {} })),
     here: () => here,
     on: () => !!st.me,
     icon: (name) => icons[name] || '👤',
