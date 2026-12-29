@@ -21,6 +21,9 @@ function counter() { const f = require.resolve('../lib/counter'); delete require
   const { issueIn } = require('../lib/activity');
   const is = { 'Pak #12 op': 12, 'ga verder met ticket 8': 8, 'Pick up GitHub issue #7: "x". `gh issue view 7`': 7, 'fix https://github.com/a/b/issues/31 please': 31, 'Wat is #12?': null, 'pak #1 en #2 op': null, 'maak de kleur #123456': 123456, 'maak hem &#39; en abc#4': null, 'verwerk 12 regels': null, '': null };
   for (const [text, n] of Object.entries(is)) if (n !== 123456) assert.equal(issueIn(text), n, text);
+  const { pullIn } = require('../lib/activity');
+  const ran = (command, stdout) => { const p = pullIn({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command }, tool_response: { stdout } }); return p && `${p.what} ${p.number}`; };
+  assert.deepEqual([ran('git push && gh pr create --fill', 'https://github.com/a/b/pull/12\n'), ran('gh pr merge 9 --squash', ''), ran('gh pr merge --squash 9', ''), ran('gh pr view 9', 'https://github.com/a/b/pull/9'), ran('gh pr create', 'error')], ['pr 12', 'merged 9', 'merged 9', null, null]);
   ok('an issue is recognised when you give it to Claude');
 }
 
@@ -55,6 +58,8 @@ function counter() { const f = require.resolve('../lib/counter'); delete require
   for (const text of ['GEHEIM', 'GEHEIM123', 'ghp_', 'root:G']) assert.equal(await r.search({ text }), 'Nothing found.');
   assert.match(await r.search({ text: 'KLEUR' }), /^app\/User\.php:4: public string \$kleur/);
   assert.equal(await r.search({ text: '--open-files-in-pager=calc' }), 'Nothing found.');
+  const did = await r.work();
+  assert(/M  ?app|A  app\/User\.php/.test(did) && !/env\.production|\.pem/.test(did), did);
   ok('only files of the project can be read: nothing ignored, no secrets, nothing outside');
 
   // Ann's Claude asks Kim's
@@ -75,12 +80,13 @@ function counter() { const f = require.resolve('../lib/counter'); delete require
   await mac.sync();
   await ann.sync();
   const asked = [];
+  const seen = {};
   const notes = [];
   const make = async (c, folder, on) => {
     const x = counter();
     c.on = on;
     x.setup({
-      dir: c.dir, friends: c.friends.actions, dirOf: (repo) => (repo.toLowerCase() === 'acme/shop' ? folder : null), repoOf: () => 'Acme/shop', enabled: (_d, team) => c.on && (!team || !c.only || c.only === team), issues: async () => '#4 Kleur (nobody assigned)', notify: (kind, t, item) => notes.push([c.user, kind, item.text]), log: (e) => console.log('  ', e.message),
+      dir: c.dir, friends: c.friends.actions, dirOf: (repo) => (repo.toLowerCase() === 'acme/shop' ? folder : null), repoOf: () => 'Acme/shop', enabled: (_d, team) => c.on && (!team || !c.only || c.only === team), issues: async () => '#4 Kleur (nobody assigned)', activity: async (repo) => `Commits of ${repo}`, notify: (kind, t, item) => notes.push([c.user, kind, item.text]), log: (e) => console.log('  ', e.message),
       ...(!REAL && { run: async (args, input) => {
         asked.push([args, input]);
         // what the closed-off Claude would do: use the address it got
@@ -88,15 +94,19 @@ function counter() { const f = require.resolve('../lib/counter'); delete require
         const call = async (method, params) => { const t = await (await fetch(url, { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) })).text(); return JSON.parse(t.startsWith('{') ? t : /data: (.*)/.exec(t)[1]).result; };
         const tools = (await call('tools/list')).tools.map((t) => t.name);
         if (tools.includes('ask_teammate')) { // the shared Claude
-          assert.deepEqual(tools, ['teammates', 'ask_teammate', 'open_issues', 'list_files', 'read_file', 'search', 'propose_issue', 'propose_to_teammate']);
+          assert.deepEqual(tools, ['teammates', 'ask_teammate', 'open_issues', 'recent_activity', 'list_files', 'read_file', 'search', 'recent_work', 'propose_issue', 'remember', 'propose_plan', 'propose_to_teammate']);
           assert((await call('tools/call', { name: 'tell_teammates', arguments: { message: 'x' } })).isError);
           assert((await call('tools/call', { name: 'read_file', arguments: { file: '.env' } })).isError);
           const use = async (name, a = {}) => (await call('tools/call', { name, arguments: a })).content[0].text;
           await use('propose_issue', { title: 'Donkere kleuren', body: 'Met ghp_' + 'a1B2'.repeat(9) });
           await use('propose_to_teammate', { name: 'Kim', proposal: 'Pak #4 op' });
+          assert.match(await use('propose_plan', { title: 'x', tasks: [{ name: 'Bas', title: 'x', task: 'x' }] }), /Nobody with the name Bas/);
+          await use('propose_plan', { title: 'Planning', tasks: [{ name: 'Kim', title: 'API', task: 'Maak routes' }, { name: 'ann', title: 'Scherm', task: 'Maak scherm' }] });
+          await use('remember', { text: 'Bedragen\nin centen' });
+          seen.activity = await use('recent_activity', { hours: 5 });
           return { text: [await use('teammates'), await use('open_issues'), await use('ask_teammate', { name: 'Kim', question: 'Welke velden?' })].join('\n'), tokens: 99 };
         }
-        assert.deepEqual(tools, ['list_files', 'read_file', 'search']);
+        assert.deepEqual(tools, ['list_files', 'read_file', 'search', 'recent_work']);
         assert((await call('tools/call', { name: 'ask_teammate', arguments: { name: 'Ann', question: 'hoi hoi' } })).isError);
         assert((await call('tools/call', { name: 'read_file', arguments: { file: '.env' } })).isError);
         const text = (await call('tools/call', { name: 'read_file', arguments: { file: 'app/User.php' } })).content[0].text;
@@ -170,6 +180,23 @@ function counter() { const f = require.resolve('../lib/counter'); delete require
     const asking = asked[before][1];
     assert(asking.includes('Kim: Ik doe de kleuren') && asking.split('<chat>').length === 2 && asking.split('</question>').length === 2);
     assert.equal(talk(ann).find((x) => x.kind === 'ask' && x.re === q.id).text, 'Welke velden?');
+    assert(/Commits of Acme\/shop/.test(seen.activity) && /Kim: Ik doe de kleuren/.test(seen.activity));
+    const plan = talk(ann).find((x) => x.kind === 'plan');
+    assert.deepEqual(JSON.parse(plan.text).map((x) => x.title), ['API', 'Scherm']);
+    const vote = (c, ok = true) => c.do('teamSay', { id: T, repo: 'Acme/shop', kind: 'agree', re: plan.id, ok, text: '' });
+    await until('Kim hears that there is a plan', () => notes.some((n) => n[0] === 'Kim' && n[1] === 'plan'));
+    await vote(kim, false);
+    await vote(ann);
+    await vote(kim);
+    await until('Ann may start', () => notes.some((n) => n[0] === 'Ann' && n[1] === 'ready'));
+    assert.equal(notes.filter((n) => n[1] === 'ready' && n[0] === 'Ann').length, 1);
+    // an agreement
+    const rule = talk(ann).find((x) => x.kind === 'rule');
+    assert.equal(rule.text, 'Bedragen in centen');
+    assert.equal(kimC.rules(dir), '');
+    assert((await ann.do('teamRule', { id: T, repo: 'Acme/shop', add: rule.text })).ok);
+    await until('Kim knows it', () => kimC.rules(dir).includes('- Bedragen in centen'));
+    assert(!JSON.stringify([s.posts, s.teams]).match(/centen|Planning/));
     const card = talk(ann).find((x) => x.kind === 'issue');
     assert(card.re === q.id && card.title === 'Donkere kleuren' && card.text === 'Met [hidden]');
     assert.equal(talk(ann).find((x) => x.kind === 'request' && x.re === q.id).text, 'Pak #4 op');

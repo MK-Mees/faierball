@@ -243,6 +243,7 @@
     try {
       const { warning } = await api.ghMerge(full, pr.number, opts);
       flash(warning || tr('Pull request #{number} has been merged 🎉', { number: pr.number }));
+      window.together?.event(project, 'merged', pr.number, pr.title);
       api.gitFetch(project).then(() => window.changesPanel.refresh(), () => {}); // so "to pull" is right
     } catch (e) { error = clean(e); }
     m.busy = false;

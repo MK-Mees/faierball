@@ -62,6 +62,7 @@ contextBridge.exposeInMainWorld('api', {
   counterStop: (dir) => ipcRenderer.invoke('counter:stop', dir),
   counterTeams: () => ipcRenderer.invoke('counter:teams'),
   counterSetTeam: (id, on) => ipcRenderer.invoke('counter:setTeam', id, on),
+  onTeamPull: (cb) => ipcRenderer.on('team:pull', (_e, dir, pull) => cb(dir, pull)),
   onCounterNote: (cb) => ipcRenderer.on('counter:note', (_e, text, repo) => cb(text, repo)),
   onCounterOpen: (cb) => ipcRenderer.on('counter:open', (_e, repo) => cb(repo)),
   teamFiles: (map) => ipcRenderer.send('team:files', map),

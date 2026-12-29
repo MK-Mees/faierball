@@ -68,6 +68,23 @@
     }
     return n ? { number: n, title: '' } : null;
   }
+  // ---------- The timeline ----------
+  /** Tell the teams of this project what your Claude did: 'start', 'pr', 'merged' or 'task'. */
+  async function event(p, what, number, title = '', re = null) {
+    const repo = window.teams.here()[p];
+    for (const t of teamsOf(repo)) if (!quiet(t.id)) await api.friends('teamSay', { id: t.id, repo, kind: 'event', text: what, number, title: title || window.issuesPanel.titleOf(number), re, claude: true });
+    hear();
+  }
+  /** He started on an issue: say it once. `number`: 0 when there is none, null when it doesn't matter now. */
+  function began(p, number, title) {
+    const all = stored('began', {});
+    if (number === null || (all[p] || 0) === number) return;
+    all[p] = number;
+    localStorage.setItem('began', JSON.stringify(all));
+    if (number) event(p, 'start', number, title);
+  }
+  api.onTeamPull((p, { what, number, repo }) => { const own = window.teams.here()[p]; if (own && (!repo || same(repo, own))) event(p, what, number); });
+
   async function look() {
     if (looking) { again = true; return; }
     looking = true;
@@ -83,6 +100,7 @@
         mine.set(p, g);
         if (!open) continue;
         const it = issueOf(p, g.branch, projStatus(p));
+        began(p, projStatus(p) === 'busy' ? it?.number || 0 : it ? null : 0, it?.title);
         work.set(p, { repo, branch: g.branch, files: g.files, claude: projStatus(p), issue: it?.number || null, title: it?.title || '' });
       }
       for (const t of teams) await api.friends('teamStatus', { id: t.id, projects: [...work].filter(([, w]) => !quiet(t.id) && t.projects.some((r) => same(r, w.repo))).map(([, w]) => ({ ...w, answers: counterTeams.includes(t.id) })) });
@@ -223,7 +241,7 @@
     b.append(top);
     if (a) b.append(rich(a.text));
     const its = talk.filter((x) => q && x.re === q.id);
-    b.append(...its.filter((x) => x.kind === 'ask').map((x) => consult(t, x)), ...its.filter((x) => x.kind === 'issue').map((x) => issueCard(p, t, x)));
+    b.append(...its.filter((x) => x.kind === 'ask').map((x) => consult(t, x)), ...its.map((x) => (x.kind === 'issue' ? issueCard(p, t, x) : x.kind === 'rule' ? ruleCard(t, x) : x.kind === 'plan' ? planCard(p, t, x) : null)).filter(Boolean));
     if (!a && q.me && q.here) {
       const stop = make('button', 'ghost', tr('Stop'));
       stop.type = 'button';
@@ -232,6 +250,111 @@
     }
     return b;
   }
+  const EVENTS = { start: '🔥 {name} started on {what}', pr: '🔀 {name} opened {what}', merged: '🎉 {name} merged {what}', task: '🚀 {name} started on: {what}' };
+  function eventLine(x) {
+    const b = make(x.number ? 'button' : 'div', 'tg-event', tr(EVENTS[x.text], { name: nameOf(x), what: [x.number && '#' + x.number, x.title].filter(Boolean).join(' ') }) + ' · ' + time(x.at));
+    if (x.number) { b.type = 'button'; b.addEventListener('click', () => window.issuesPanel.open(x.number)); }
+    return b;
+  }
+  const button = (text, cls, f) => { const b = make('button', cls, text); b.type = 'button'; b.disabled = busy; b.addEventListener('click', f); return b; };
+
+  /** Something to remember, until someone pins it. */
+  function ruleCard(t, x) {
+    const c = make('div', 'tg-new');
+    c.append(make('div', 'tg-text', '📌 ' + x.text));
+    const list = t.rules[x.repo.toLowerCase()] || [];
+    if (list.some((y) => same(y.text, x.text))) c.append(make('small', 'muted', tr('✓ Pinned: every Claude in this project knows it')));
+    else {
+      const box = make('div', 'tg-do');
+      box.append(button(tr('Pin'), 'primary', () => pin(t, x.repo, x.text)));
+      c.append(box);
+    }
+    return c;
+  }
+  const pin = (t, repo, text) => run(async () => {
+    const a = await api.friends('teamRule', { id: t.id, repo, add: text });
+    if (!a.ok) throw new Error(window.teams.problem(a));
+    if (ruleInput.value.trim() === text) ruleInput.value = '';
+  });
+  const ruleForm = make('form', 'row-input');
+  const ruleInput = make('input');
+  const ruleAdd = make('button', '', '+');
+  ruleInput.maxLength = 300;
+  ruleForm.append(ruleInput, ruleAdd);
+  ruleForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const p = window.issuesPanel.project();
+    const repo = window.teams.here()[p];
+    const t = teamOf(p, repo);
+    if (t && ruleInput.value.trim().length > 2) pin(t, repo, ruleInput.value.trim());
+  });
+  function rules(t, repo) {
+    const list = t.rules[repo.toLowerCase()] || [];
+    const d = make('details', 'tg-rules');
+    d.open = opened.has('rules');
+    d.addEventListener('toggle', () => opened[d.open ? 'add' : 'delete']('rules'));
+    d.append(make('summary', '', '📌 ' + (list.length === 1 ? tr('1 agreement') : tr('{n} agreements', { n: list.length }))));
+    for (const x of list) {
+      const l = make('div', 'tg-rule');
+      const b = button('✕', 'ghost', () => run(async () => { const a = await api.friends('teamRule', { id: t.id, repo, remove: x.id }); if (!a.ok) throw new Error(window.teams.problem(a)); }));
+      b.title = tr('Remove');
+      b.setAttribute('aria-label', b.title);
+      l.append(make('span', '', x.text), b);
+      d.append(l);
+    }
+    ruleInput.placeholder = tr('Every Claude in this project follows it…');
+    ruleInput.setAttribute('aria-label', tr('New agreement'));
+    ruleAdd.title = tr('Pin');
+    ruleAdd.disabled = busy;
+    d.append(ruleForm);
+    return d;
+  }
+
+  /** An idea, divided: everyone agrees, and then starts their own Claude. */
+  function planCard(p, t, x) {
+    const c = make('div', 'tg-new');
+    let tasks = [];
+    try { tasks = JSON.parse(x.text).filter((y) => y && memberOf(t, y.to)); } catch {}
+    c.append(make('b', '', '🧩 ' + x.title));
+    const people = [...new Set(tasks.map((y) => y.to))];
+    const vote = (id) => talk.findLast((y) => y.kind === 'agree' && y.re === x.id && y.member === id);
+    const started = (id) => talk.some((y) => y.kind === 'event' && y.text === 'task' && y.re === x.id && y.member === id);
+    const me = t.members.find((m) => m.me).id;
+    for (const id of people) {
+      const m = memberOf(t, id);
+      const v = vote(id);
+      c.append(make('div', 'tg-part', `${started(id) ? '🚀' : v ? (v.ok ? '✅' : '✋') : '⏳'} ${m.me ? tr('You') : m.username}`));
+      for (const y of tasks.filter((z) => z.to === id)) {
+        const d = make('details');
+        const key = x.id + y.title;
+        d.open = opened.has(key);
+        d.addEventListener('toggle', () => opened[d.open ? 'add' : 'delete'](key));
+        d.append(make('summary', '', String(y.title)), rich(String(y.task)));
+        c.append(d);
+      }
+    }
+    const box = make('div', 'tg-do');
+    const agree = (ok) => run(async () => { const a = await api.friends('teamSay', { id: t.id, repo: x.repo, kind: 'agree', re: x.id, ok, text: '' }); if (!a.ok) throw new Error(window.teams.problem(a)); await hear(); });
+    const all = people.length > 0 && people.every((id) => vote(id)?.ok);
+    if (people.includes(me) && !started(me)) {
+      if (all) box.append(button('▶ ' + tr('Start my part'), 'primary', () => run(async () => {
+        const own = tasks.filter((y) => y.to === me);
+        const rest = tasks.filter((y) => y.to !== me).map((y) => `${memberOf(t, y.to).username}: ${y.title}`).join('; ');
+        const text = tr('Our team divided "{title}". Everyone agreed. This is my part: {part} The others do: {rest}. Make a new branch for it from the latest main branch, stay out of the files of the others, and use ask_teammate when you need to know something about their part. Open a pull request when it is done.', { title: x.title, part: own.map((y) => `${y.title}. ${y.task}`).join(' '), rest: rest || '-' });
+        await window.issuesPanel.toClaude(p, text.replace(/\s*\n\s*/g, ' '));
+        await api.friends('teamSay', { id: t.id, repo: x.repo, kind: 'event', text: 'task', title: own.map((y) => y.title).join(', ').slice(0, 200), re: x.id, claude: true });
+        await hear();
+      })));
+      else if (!vote(me)?.ok) {
+        box.append(button(tr('Agreed'), 'primary', () => agree(true)));
+        if (!vote(me)) box.append(button(tr('Rather not'), 'ghost', () => agree(false)));
+      } else box.append(button(tr('Withdraw'), 'ghost', () => agree(false)));
+    }
+    if (box.children.length) c.append(box);
+    if (!all) c.append(make('small', 'muted', people.some((id) => vote(id) && !vote(id).ok) ? tr('Not everyone agrees. Say what should change, and @claude makes a new plan.') : tr('Waits for: {names}', { names: people.filter((id) => !vote(id)?.ok).map((id) => (id === me ? tr('you') : memberOf(t, id).username)).join(', ') })));
+    return c;
+  }
+
   /** An issue that Claude wrote: one click puts it on GitHub. */
   function issueCard(p, t, x) {
     const c = make('div', 'tg-new');
@@ -305,7 +428,8 @@
     const parts = [];
     for (const x of list) {
       const q = byId.get(x.re);
-      if (['taking', 'issue', 'made'].includes(x.kind) || q?.kind === 'issue' || (q && q.kind === 'ask') || (x.kind === 'ask' && q)) continue; // shown with what it belongs to
+      if (x.kind === 'event') { if (Object.hasOwn(EVENTS, x.text)) parts.push(eventLine(x)); continue; }
+      if (['taking', 'issue', 'made', 'rule', 'plan', 'agree'].includes(x.kind) || q?.kind === 'issue' || (q && q.kind === 'ask') || (x.kind === 'ask' && q)) continue; // shown with what it belongs to
       if (x.kind === 'answer') { if (!x.to) parts.push(shared(p, t, q, x)); continue; }
       parts.push(said(p, repo, t, x));
     }
@@ -314,7 +438,7 @@
     if (!shownNow.length) {
       const hello = make('div', 'tg-hello');
       hello.append(make('b', '', tr('Talk about this project here')), make('span', '', tr('Everyone in {team} reads along. Call Claude with @claude: he sees who works on what, and can ask everyone\'s Claude.', { team: t.name })));
-      for (const text of [tr('@claude who is on which branch now?'), tr('@claude what can I best pick up next?')]) {
+      for (const text of [tr('@claude who is on which branch now?'), tr('@claude what did I miss today?'), tr('@claude divide this over us: ')]) {
         const b = make('button', 'ghost', text);
         b.type = 'button';
         b.addEventListener('click', () => { input.value = text; input.focus(); });
@@ -428,7 +552,8 @@
     const box = el.querySelector('.tg-talk');
     if (box) low = low || box.scrollHeight - box.scrollTop - box.clientHeight < 40;
     const was = box?.scrollTop || 0;
-    const typing = document.activeElement === input && [input.selectionStart, input.selectionEnd];
+    const field = [input, ruleInput].find((x) => x === document.activeElement);
+    const typing = field && [field.selectionStart, field.selectionEnd];
     const d = team ? `${p} ${team.id}` : '';
     if (d !== draft) { if (draft) drafts.set(draft, input.value); input.value = drafts.get(d) || ''; draft = d; low = true; }
     const parts = [];
@@ -459,7 +584,7 @@
       const people = make('div', 'tg-now');
       if (now.length) people.append(...now.map((w) => card(p, w)));
       else people.append(make('small', 'muted', team.members.some((m) => !m.me && m.joined) ? tr('Nobody else is working on this now.') : tr('You are the only one here. Invite someone with ⚙.')));
-      parts.push(head, people, chat(p, repo, team));
+      parts.push(head, people, rules(team, repo), chat(p, repo, team));
       if (old.length) {
         const line = make('div', 'tg-person');
         const b = make('button', 'primary', tr('Restart'));
@@ -485,7 +610,7 @@
       next.scrollTop = low ? next.scrollHeight : was;
       next.addEventListener('scroll', () => { low = next.scrollHeight - next.scrollTop - next.clientHeight < 40; });
     }
-    if (typing) { input.focus({ preventScroll: true }); input.setSelectionRange(...typing); }
+    if (typing) { field.focus({ preventScroll: true }); field.setSelectionRange(...typing); }
   }
 
   document.addEventListener('teamschange', () => { warn(); render(); bar(); hear(); window.kitchen.render(); window.issuesPanel?.redraw(); });
@@ -497,7 +622,7 @@
     picked, render: () => { render(true); fadeIn(el, 'none'); look(); hear(); }, focus: () => (el.contains(input) ? input : el).focus(),
     /** Who works on this issue? */
     who: (repo, number) => [...new Set(others(repo).filter((w) => w.issue === number && !w.me).map((w) => `${sign(w)} ${w.username} ⎇ ${w.branch || '?'}`))],
-    bar, unread, open: (p) => open(p), teamPrefs, setTeamPrefs, texts: () => [TELL(), CONSULT()],
+    bar, unread, event, open: (p) => open(p), teamPrefs, setTeamPrefs, texts: () => [TELL(), CONSULT()],
   };
   api.onCounterNote((text, repo) => {
     const p = window.issuesPanel?.project();

@@ -563,6 +563,19 @@ ipcMain.handle('counter:issue', async (_e, dir, team, id) => {
   } catch (e) { await say({ kind: 'made', ok: false }); throw e; }
 });
 ipcMain.handle('counter:stop', (_e, dir) => counter.halt(dir));
+/** What happened on GitHub since then, for the shared Claude. */
+async function hubActivity(repo, since) {
+  const iso = new Date(since).toISOString().slice(0, 19) + 'Z';
+  const get = (what) => ghApi(`repos/${repo}/${what}`).then((r) => r.data);
+  const [commits, pulls, issues] = await Promise.all([get(`commits?since=${iso}&per_page=60`), get('pulls?state=all&sort=updated&direction=desc&per_page=40'), get(`issues?state=closed&since=${iso}&per_page=50`)]);
+  const st = friends.actions.state();
+  const names = await Promise.all(st.people.filter((p) => p.status === 'friends').map(async (p) => { const g = (await friends.actions.profile({ id: p.id }).catch(() => null))?.github; return g ? `${p.username} is @${g}` : ''; }));
+  const at = (t) => new Date(t).toLocaleString('sv-SE').slice(0, 16);
+  return [`On GitHub ${names.filter(Boolean).join(', ') || '(names there can differ from those in the team)'}.`,
+    'Commits on the main branch:', ...commits.map((c) => `${at(c.commit.author.date)} ${c.author?.login ? '@' + c.author.login : c.commit.author.name}: ${c.commit.message.split('\n')[0].slice(0, 120)}`), ...(commits.length ? [] : ['none']),
+    'Pull requests:', ...pulls.filter((p) => Date.parse(p.updated_at) > since).map((p) => `#${p.number} ${p.title} by @${p.user?.login}, ${p.merged_at ? 'merged ' + at(p.merged_at) : p.state} (branch ${p.head.ref})`),
+    'Closed issues:', ...issues.filter((i) => !i.pull_request && Date.parse(i.closed_at) > since).map((i) => `#${i.number} ${i.title}`)].join('\n');
+}
 async function openIssues(repo) {
   const { data } = await ghApi(`repos/${repo}/issues?state=open&per_page=60&sort=updated`);
   return data.filter((i) => !i.pull_request).map((i) => `#${i.number} ${i.title}${i.labels.length ? ` [${i.labels.map((l) => l.name).join(', ')}]` : ''} (${i.assignees.map((a) => a.login).join(', ') || 'nobody assigned'})`).join('\n');
@@ -581,7 +594,7 @@ ipcMain.handle('counter:setTeam', async (_e, id, on) => {
 /** A message or a proposal from someone in the team. */
 function onCounter(kind, team, item, dir) {
   if (!win || win.isDestroyed() || !settings.notify) return;
-  const title = kind === 'chat' ? tr('💬 {name} in {project}', { name: item.username, project: path.basename(dir) }) : kind === 'request' ? tr('💡 {name} has a proposal', { name: item.username }) : tr('📣 Message from {name}', { name: item.username });
+  const title = kind === 'plan' ? tr('🧩 {name} has a plan with a part for you', { name: item.username }) : kind === 'ready' ? tr('🚀 Everyone agrees: you can start') : kind === 'chat' ? tr('💬 {name} in {project}', { name: item.username, project: path.basename(dir) }) : kind === 'request' ? tr('💡 {name} has a proposal', { name: item.username }) : tr('📣 Message from {name}', { name: item.username });
   if (win.isFocused()) { win.webContents.send('counter:note', title, item.repo); return; }
   friendToast('team ' + team.id, title, tr('Click to see it.'), kind === 'tell', () => win?.webContents.send('counter:open', item.repo));
 }
@@ -709,6 +722,24 @@ ipcMain.handle('clip:read', () => clipboard.readText());
 ipcMain.handle('clip:write', (_e, text) => clipboard.writeText(text));
 
 // ---------- PTY ----------
+const toldRules = new Map(); // tab -> the agreements that its Claude knows
+/** What a new Claude hears about the app, and what the team agreed on for this project. */
+function aboutTab(id, dir, tell) {
+  toldRules.delete(id);
+  if (!tell) return '';
+  const rules = counter.rules(dir);
+  toldRules.set(id, rules);
+  return [about.text(), rules].filter(Boolean).join('\n\n');
+}
+/** The agreements changed, or this Claude started before they were known. */
+function newRules(id) {
+  if (!sessionDirs.has(id)) return '';
+  const now = counter.rules(projectDir(sessionDirs.get(id)));
+  const before = toldRules.get(id) || '';
+  if (now === before) return '';
+  toldRules.set(id, now);
+  return 'Note from fAIerball: ' + (now || 'the team has no agreements for this project any more.');
+}
 ipcMain.handle('pty:create', async (_e, { id, cwd, cols, rows, command, resume }) => {
   if (!inside(cwd)) throw new Error(tr('Outside the projects folder'));
   // An older Claude would refuse to start with an option it doesn't know. Don't wait long for the answer.
@@ -716,7 +747,7 @@ ipcMain.handle('pty:create', async (_e, { id, cwd, cols, rows, command, resume }
     && about.supported(await Promise.race([claudeVersion(), new Promise((r) => setTimeout(r, 5000, ''))]));
   if (!win) return false;
   const cmd = command === undefined
-    ? claudeHooks.decorate(id, settings.claudeCmd, canResume(cwd, resume) ? resume : null, tell ? about.text() : '', counter.forTab(id, projectDir(cwd)))
+    ? claudeHooks.decorate(id, settings.claudeCmd, canResume(cwd, resume) ? resume : null, aboutTab(id, projectDir(cwd), tell), counter.forTab(id, projectDir(cwd)))
     : command;
   const { file, args } = terminal(cmd);
   const p = pty.spawn(file, args, {
@@ -806,8 +837,8 @@ app.whenReady().then(async () => {
   watchRoot();
   account.setup({ file: path.join(app.getPath('userData'), 'account'), crypt: safeStorage, fetch: (url, opts) => net.fetch(url, opts), lang, packaged: app.isPackaged });
   friends.setup({ dir: app.getPath('userData'), crypt: safeStorage, account, onMessage: onFriendMessage, onOnline: onFriendOnline, onInvite: onTeamInvite, onPost: (team, item) => findRepos().then(() => counter.onPost(team, item)).catch(() => {}), onChange: (s) => { if (win && !win.isDestroyed()) win.webContents.send('friends', s); } });
-  await claudeHooks.start(app.getPath('userData'), onClaudeStatus, (id, a) => win?.webContents.send('claude:activity', id, a), (e, id) => [teamWarning(e), counter.note(projectDir(sessionDirs.get(id)), id)].filter(Boolean).join('\n'));
-  counter.setup({ dir: app.getPath('userData'), friends: friends.actions, dirOf, repoOf: (dir) => localRepos.get(dir) || null, enabled: counterOn, maybe: counterMaybe, issues: (repo) => openIssues(repo).catch(() => ''), notify: onCounter, workOf: async (dir) => (await gitInfo.work(dir).catch(() => null))?.branch || '' });
+  await claudeHooks.start(app.getPath('userData'), onClaudeStatus, (id, a) => win?.webContents.send('claude:activity', id, a), (e, id) => [newRules(id), teamWarning(e), counter.note(projectDir(sessionDirs.get(id)), id)].filter(Boolean).join('\n'), (id, pull) => { const dir = projectDir(sessionDirs.get(id)); if (dir) win?.webContents.send('team:pull', dir, pull); });
+  counter.setup({ dir: app.getPath('userData'), friends: friends.actions, dirOf, repoOf: (dir) => localRepos.get(dir) || null, enabled: counterOn, maybe: counterMaybe, issues: (repo) => openIssues(repo).catch(() => ''), activity: hubActivity, notify: onCounter, workOf: async (dir) => (await gitInfo.work(dir).catch(() => null))?.branch || '' });
   await counter.start();
   await findRepos().catch(() => {});
   setTimeout(shareTokens, 60e3);

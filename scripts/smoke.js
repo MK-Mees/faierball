@@ -36,7 +36,7 @@ if (process.argv.includes('-p')) { // the closed-off one that answers a teammate
   let q = '';
   process.stdin.on('data', (d) => { q += d; }).on('end', async () => {
     const url = JSON.parse(fs.readFileSync(process.argv[process.argv.indexOf('--mcp-config') + 1], 'utf8')).mcpServers.team.url;
-    const t = await (await fetch(url, { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: q.includes('<chat>') ? (q.split('<question')[1].includes('maak') ? { name: 'propose_issue', arguments: { title: 'Migratie naar de cloud', body: 'Alles **over**' } } : { name: 'teammates', arguments: {} }) : { name: 'read_file', arguments: { file: 'a.txt' } } }) })).text();
+    const t = await (await fetch(url, { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: q.includes('<chat>') ? (q.split('<question')[1].includes('onthoud') ? { name: 'remember', arguments: { text: 'Bedragen in centen' } } : q.split('<question')[1].includes('verdeel') ? { name: 'propose_plan', arguments: { title: 'Planning', tasks: [{ name: 'Kim', title: 'De API', task: 'Maak de routes' }, { name: 'Mees', title: 'Het scherm', task: 'Maak het scherm' }] } } : q.split('<question')[1].includes('maak') ? { name: 'propose_issue', arguments: { title: 'Migratie naar de cloud', body: 'Alles **over**' } } : { name: 'teammates', arguments: {} }) : { name: 'read_file', arguments: { file: 'a.txt' } } }) })).text();
     console.log(JSON.stringify({ result: (process.argv.includes('--tools=') && q.includes('Wat staat er? één 🍟') ? 'Ik lees: ' : q.includes('Mees: Hoi Kim') && q.includes('Kim: Hoi! Ik doe') ? '**Zo zit het:** ' : q.includes('<question from="Mees">') ? 'Kaartje: ' : 'FOUT ') + JSON.parse(/data: (.*)/.exec(t)[1]).result.content[0].text, usage: { input_tokens: 1000, output_tokens: 234 } }));
   });
   return;
@@ -48,6 +48,8 @@ const file = process.argv[process.argv.indexOf('--settings') + 1];
 const url = JSON.parse(fs.readFileSync(file, 'utf8')).hooks.Stop[0].hooks[0].url;
 fs.writeFileSync(require('path').join(__dirname, require('path').basename(process.cwd()) + '.url'), url);
 fetch(url, { method: 'POST', body: JSON.stringify({ hook_event_name: 'UserPromptSubmit' }) }).then(() => console.log('FAKE' + '-READY'));
+process.stdin.setRawMode?.(true);
+process.stdin.on('data', (d) => d.includes(3) ? process.exit() : fs.appendFileSync(require('path').join(__dirname, require('path').basename(process.cwd()) + '.in'), d)); // what is typed to it
 setInterval(() => {}, 1000);
 `);
 const fake = path.join(bin, 'fake.js');
@@ -153,11 +155,13 @@ Object.assign(env, { GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: `url.${remote}.ins
 const app = spawn(built || require('electron'), [...(built ? [] : ['-r', stub, repo]), `--remote-debugging-port=${PORT}`, `--user-data-dir=${profile}`, '--disable-features=CalculateNativeWinOcclusion'], { env, stdio: 'inherit' }); // it must not pause when another window covers it
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const began = Date.now();
+const typedTo = (project) => { try { return fs.readFileSync(path.join(bin, project + '.in'), 'utf8'); } catch { return ''; } };
 async function until(what, fn, ms = 12000) {
   const end = Date.now() + ms;
   let last;
   while (Date.now() < end) {
-    try { last = await fn(); if (last) { console.log('✓ ' + what); return last; } } catch (e) { last = e.message; }
+    try { last = await fn(); if (last) { console.log('✓ ' + what + (process.env.SMOKE_TIMES ? ` @${Math.round((Date.now() - began) / 1000)}` : '')); return last; } } catch (e) { last = e.message; }
     await sleep(300);
   }
   throw new Error(`${what} (last: ${last})`);
@@ -423,6 +427,9 @@ const answers = async (what, n) => {
     const lookAgain = () => js(`document.dispatchEvent(new Event('claudedone'))`);
     await say('Pak #9 even op');
     await until('Kim sees the issue that you give to Claude in the chat', async () => (await kimSees()) === '9 main');
+    await until('and it is in the timeline', async () => { await kim.sync(); return kim.do('teamTalk', { repo: 'Team/gedeeld' }).some((x) => x.kind === 'event' && x.text === 'start' && x.number === 9) && (await js(`document.querySelector('.tg-event')?.textContent.includes('begon aan #9')`)); });
+    await fetch(fs.readFileSync(path.join(bin, 'gedeeld.url'), 'utf8'), { method: 'POST', body: JSON.stringify({ hook_event_name: 'PostToolUse', session_id: 's', tool_name: 'Bash', tool_input: { command: 'gh pr create --fill' }, tool_response: { stdout: 'https://github.com/Team/gedeeld/pull/30' } }) });
+    await until('a pull request too', () => js(`[...document.querySelectorAll('.tg-event')].some((x) => x.textContent.includes('zette #30 klaar'))`));
     gitIn('switch', '-c', 'inlogscherm');
     await lookAgain();
     await until('also on the branch he makes for it', async () => (await kimSees()) === '9 inlogscherm');
@@ -509,6 +516,26 @@ const answers = async (what, n) => {
     await until('then the badge is gone', () => js(`[...document.querySelectorAll('.cook-news')].every((b) => b.hidden)`));
     await chatType('@claude maak hier een issue van');
     await until('Claude makes a card of an issue', () => js(`document.querySelector('.tg-new')?.textContent.includes('Migratie naar de cloud') && document.querySelectorAll('.tg-new button').length === 3`), 25000);
+    await chatType('@claude onthoud dat bedragen in centen zijn');
+    await until('an agreement waits for a click', () => js(`!![...document.querySelectorAll('.tg-new button')].find((b) => b.textContent === 'Vastpinnen')`), 25000);
+    await js(`[...document.querySelectorAll('.tg-new button')].find((b) => b.textContent === 'Vastpinnen').click()`);
+    await until('and then every Claude knows it', async () => { await kim.sync(); return kim.state.teams[0].rules['team/gedeeld']?.[0].text === 'Bedragen in centen' && (await js(`document.querySelector('.tg-rules summary').textContent.includes('1 afspraak')`)); });
+    const tellsRules = async () => (await (await fetch(fs.readFileSync(path.join(bin, 'gedeeld.url'), 'utf8'), { method: 'POST', body: JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: 's', prompt: 'hoi' }) })).json()).hookSpecificOutput?.additionalContext || '';
+    if (!(await tellsRules()).includes('- Bedragen in centen')) throw new Error('a running Claude does not hear the agreement');
+    if ((await tellsRules()).includes('centen')) throw new Error('he hears it again and again');
+    await chatType('@claude verdeel de planning over ons');
+    await until('a plan has a part for everyone', () => js(`(() => { const x = [...document.querySelectorAll('.tg-new')].find((c) => c.textContent.includes('Planning')); return !!x && ['Kim', 'De API', 'Jij', 'Het scherm', 'Wacht op'].every((y) => x.textContent.includes(y)); })()`), 25000);
+    const planButton = (text) => `[...document.querySelectorAll('.tg-new button')].find((b) => b.textContent === '${text}')`;
+    await js(`${planButton('Akkoord')}.click()`);
+    const thePlan = async () => (await kimTalk()).find((x) => x.kind === 'plan');
+    await until('you agree', async () => (await kimTalk()).some((x) => x.kind === 'agree' && x.ok) && !(await js(`!!${planButton('▶ Start mijn deel')}`)));
+    await kim.do('teamSay', { id: kimsTeam, repo: 'Team/gedeeld', kind: 'agree', re: (await thePlan()).id, ok: true, text: '' });
+    await js(`api.friends('watch', { id: 'x', focused: true })`);
+    await until('and when Kim does too you can start', () => js(`!!${planButton('▶ Start mijn deel')}`));
+    await js(`document.querySelector('#friends').style.visibility = 'hidden'; document.querySelector('.tg-talk').scrollTop = 1e6`);
+    await keep('smoke-plan.png');
+    await js(`document.querySelector('#friends').style.visibility = ''; ${planButton('▶ Start mijn deel')}.click()`);
+    await until('which gives your part to Claude', async () => typedTo('gedeeld').includes('Maak het scherm') && !typedTo('gedeeld').includes('Maak de routes') && (await kimTalk()).some((x) => x.kind === 'event' && x.text === 'task' && x.title === 'Het scherm'));
     // in a narrow panel, with long names, everything stays in view
     await kim.do('teamStatus', { id: kimsTeam, projects: [{ repo: 'Team/gedeeld', branch: 'feature/een-hele-lange-branch-zonder-spaties-want-die-bestaan-ook', issue: 7, title: 'Een lange titel van een issue die nooit op een regel past', files: ['a.txt', 'app/Http/Controllers/Auth/EenHeleLangeBestandsnaamController.php'], claude: 'waiting' }] });
     await kim.do('teamSay', { id: kimsTeam, repo: 'Team/gedeeld', kind: 'chat', text: 'https://example.com/' + 'lang'.repeat(40) });
@@ -529,7 +556,7 @@ const answers = async (what, n) => {
     await js(`document.querySelector('#friends').style.visibility = ''`);
     await js(`document.querySelector('.tg-do .ghost').click()`);
     await until('and say no', async () => { await kim.sync(); return kim.do('teamTalk', { repo: 'Team/gedeeld' }).some((x) => x.kind === 'reply' && x.ok === false); });
-    if (/Ik lees|Voeg een veld|Hoi Kim|Zo zit het/.test(JSON.stringify(chatServer.posts))) throw new Error('the server can read what the Claudes say');
+    if (/centen|Planning|Ik lees|Voeg een veld|Hoi Kim|Zo zit het/.test(JSON.stringify(chatServer.posts))) throw new Error('the server can read what the Claudes say');
     await allow(false, false);
     await until('you can keep it to yourself', async () => { await kim.sync(); return kim.state.teams[0].work.length === 0; });
     await js(`Promise.all(tabs.filter((t) => t.project.endsWith('gedeeld')).map((t) => closeTab(t, { skipConfirm: true })))`);
