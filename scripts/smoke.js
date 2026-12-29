@@ -407,6 +407,18 @@ const answers = async (what, n) => {
     await until('Kim hears what you do', async () => { await kim.sync(); const w = kim.state.teams[0].work[0]; return w?.files.join() === 'a.txt' && w.branch === 'main' && w.claude === 'busy'; });
     const fileHook = async () => (await (await fetch(fs.readFileSync(path.join(bin, 'gedeeld.url'), 'utf8'), { method: 'POST', body: JSON.stringify({ hook_event_name: 'PreToolUse', session_id: 's', cwd: path.join(root, 'gedeeld'), tool_name: 'Edit', tool_use_id: 'z', tool_input: { file_path: path.join(root, 'gedeeld', 'A.txt') } }) })).json()).hookSpecificOutput?.additionalContext || '';
     if (await fileHook()) throw new Error('a warning without a reason');
+    const say = (prompt) => fetch(fs.readFileSync(path.join(bin, 'gedeeld.url'), 'utf8'), { method: 'POST', body: JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: 's', prompt }) });
+    const kimSees = async () => { await kim.sync(); const w = kim.state.teams[0].work[0]; return `${w?.issue} ${w?.branch}`; };
+    const gitIn = (...a) => execFileSync('git', ['-C', path.join(root, 'gedeeld'), ...a], { stdio: 'ignore' });
+    const lookAgain = () => js(`document.dispatchEvent(new Event('claudedone'))`);
+    await say('Pak #9 even op');
+    await until('Kim sees the issue that you give to Claude in the chat', async () => (await kimSees()) === '9 main');
+    gitIn('switch', '-c', 'inlogscherm');
+    await lookAgain();
+    await until('also on the branch he makes for it', async () => (await kimSees()) === '9 inlogscherm');
+    gitIn('switch', 'main');
+    await lookAgain();
+    await until('and no longer when you are back', async () => (await kimSees()) === 'null main');
     await kim.do('teamStatus', { id: kimsTeam, projects: [{ repo: 'Team/gedeeld', branch: '7-inloggen', issue: 7, title: 'Inloggen', files: ['a.txt', 'app/Login.php'], claude: 'waiting' }] });
     await js(`api.friends('watch', { id: 'x', focused: true })`);
     await until('you see what Kim does, and the same file', () => js(`(() => { const t = document.querySelector('#together').innerText; return ['Kim', '#7 Inloggen', '7-inloggen', 'wacht op antwoord', 'allebei in dit bestand', 'Login.php'].every((x) => t.includes(x)) && document.querySelector('#cnt-together.warn')?.textContent === '1' && [...document.querySelectorAll('.tree-group small')].some((x) => x.textContent.includes('🟢 1')); })()`));
@@ -417,7 +429,9 @@ const answers = async (what, n) => {
     await js(`document.querySelector('#friends').style.visibility = ''`);
     if (!built) {
       await js(`issuesPanel.switchKind('issues')`);
-      await until('the issue says who works on it', () => js(`document.querySelector('.iss-who')?.textContent.includes('Kim')`));
+      await until('the issue says who works on it', () => js(`document.querySelector('.iss-who')?.textContent === '✋ Kim ⎇ 7-inloggen'`));
+      await until('above the list you see who is on which branch', () => js(`(() => { const t = document.querySelector('#iss-team'); return t.getClientRects().length > 0 && ['Kim', '#7 Inloggen', '7-inloggen'].every((x) => t.textContent.includes(x)); })()`));
+      await keep('smoke-issues-team.png');
       await js(`issuesPanel.switchKind('together')`);
       chatServer.profiles.Kim.github = 'kim-gh';
       await js(`document.querySelector('.tg-person button').click()`);

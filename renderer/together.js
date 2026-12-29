@@ -30,14 +30,26 @@
   // ---------- What we tell ----------
   function picked(p, it) {
     const all = stored('picked', {});
-    all[p] = { number: it.number, title: it.title };
+    if (all[p]?.number === it.number) all[p].at = Date.now();
+    else all[p] = { number: it.number, title: it.title, at: Date.now() };
     localStorage.setItem('picked', JSON.stringify(all));
     look();
   }
-  function issueOf(p, branch) {
-    const n = /(?:^|[-_/#])(\d{1,6})(?=[-_/]|$)/.exec(branch || '');
-    const it = stored('picked', {})[p];
-    return it && (!n || +n[1] === it.number) ? it : n ? { number: +n[1], title: '' } : null;
+  /** The issue that Claude works on: what he was given last, until the work moves to another branch; else the number in the branch. */
+  function issueOf(p, branch, claude) {
+    const n = +/(?:^|[-_/#])(\d{1,6})(?=[-_/]|$)/.exec(branch || '')?.[1] || 0;
+    const all = stored('picked', {});
+    const it = all[p];
+    if (it) {
+      if (it.from === undefined) it.from = branch;
+      else if (branch !== it.from && !it.on) it.on = branch; // the branch he made for it
+      if (claude === 'busy') it.at = Date.now();
+      const over = (it.on && branch !== it.on) || (it.on && n && n !== it.number) || !(Date.now() - it.at < 12 * 3600e3);
+      if (over) delete all[p];
+      localStorage.setItem('picked', JSON.stringify(all));
+      if (!over) return it;
+    }
+    return n ? { number: n, title: '' } : null;
   }
   async function look() {
     if (looking) { again = true; return; }
@@ -53,7 +65,7 @@
         if (!g) continue;
         mine.set(p, g);
         if (!open || quiet(p)) continue;
-        const it = issueOf(p, g.branch);
+        const it = issueOf(p, g.branch, projStatus(p));
         work.set(p, { repo, branch: g.branch, files: g.files, claude: projStatus(p), issue: it?.number || null, title: it?.title || '' });
       }
       for (const t of teams) await api.friends('teamStatus', { id: t.id, projects: [...work.values()].filter((w) => t.projects.some((r) => same(r, w.repo))) });
@@ -77,6 +89,25 @@
       }
     }
     api.teamFiles(map);
+  }
+
+  // ---------- Above the issues ----------
+  const SIGN = { busy: '🔥', waiting: '✋', done: '✓', failed: '⚠', live: '●' };
+  const sign = (w) => SIGN[w.claude] || '🧑‍🍳';
+  const strip = $('#iss-team');
+  /** Who is on which branch now, and with which issue. */
+  function bar() {
+    const p = window.issuesPanel?.project();
+    const list = others(p && window.teams.here()[p]).filter((w) => !w.me);
+    strip.hidden = !list.length;
+    strip.replaceChildren(...list.map((w) => {
+      const title = w.title || window.issuesPanel.titleOf(w.issue);
+      const b = make(w.issue ? 'button' : 'div', 'it-row');
+      if (w.issue) { b.type = 'button'; b.addEventListener('click', () => window.issuesPanel.open(w.issue)); }
+      b.title = [w.claude && tr(SAYS[w.claude]), w.issue && `#${w.issue} ${title}`, w.branch].filter(Boolean).join('\n');
+      b.append(make('span', '', sign(w)), make('b', '', w.username), ...(w.issue ? [make('span', 'it-what', `#${w.issue}${title ? ' ' + title : ''}`)] : []), make('span', 'it-branch', '⎇ ' + (w.branch || '?')));
+      return b;
+    }));
   }
 
   // ---------- The tab ----------
@@ -330,15 +361,16 @@
     if (typing) { question.focus({ preventScroll: true }); question.setSelectionRange(...typing); }
   }
 
-  document.addEventListener('teamschange', () => { warn(); render(); hear(); window.issuesPanel?.redraw(); });
-  document.addEventListener('ctxchange', () => setTimeout(() => { render(); hear(); if (window.issuesPanel?.kind() === 'together') look(); }, 300));
+  document.addEventListener('teamschange', () => { warn(); render(); bar(); hear(); window.issuesPanel?.redraw(); });
+  document.addEventListener('ctxchange', () => setTimeout(() => { render(); bar(); hear(); if (window.issuesPanel?.kind() === 'together') look(); }, 300));
   document.addEventListener('claudedone', look);
-  document.addEventListener('langchange', () => render(true));
+  document.addEventListener('langchange', () => { render(true); bar(); });
   setInterval(look, LOOK);
   window.together = {
     picked, render: () => { render(true); fadeIn(el, 'none'); look(); hear(); }, focus: () => el.focus(),
     /** Who works on this issue? */
-    who: (repo, number) => [...new Set(others(repo).filter((w) => w.issue === number && !w.me).map((w) => w.username))],
+    who: (repo, number) => [...new Set(others(repo).filter((w) => w.issue === number && !w.me).map((w) => `${sign(w)} ${w.username} ⎇ ${w.branch || '?'}`))],
+    bar,
   };
   api.onCounterNote((text) => { flash(text); hear(); });
   api.onCounterOpen((repo) => {

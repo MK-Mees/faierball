@@ -280,6 +280,7 @@
       listEl.innerHTML = `<div class="iss-empty muted">${st.kind === 'pulls' ? tr('No pull requests found.') : tr('No issues found.')}</div>`;
       return;
     }
+    window.together?.bar(); // now the titles are known
     listEl.innerHTML = items.map((it, i) => `
       <div class="iss ${i === st.sel ? 'sel' : ''} ${st.fresh.has(it.number) ? 'fresh' : ''} ${it.state}" data-n="${it.number}" data-i="${i}">
         <div class="iss-top">
@@ -291,7 +292,7 @@
           ${it.state !== 'open' || it.isPR ? stateBadge(it) : ''}
           <span>${esc(it.user)} · ${ago(it.updated)}</span>
           ${it.comments ? `<span>💬 ${it.comments}</span>` : ''}
-          ${(window.together?.who(st.repo.full, it.number) || []).map((n) => `<span class="iss-who" title="${esc(tr('{name} is working on this', { name: n }))}">🧑‍🍳 ${esc(n)}</span>`).join('')}
+          ${(window.together?.who(st.repo.full, it.number) || []).map((n) => `<span class="iss-who" title="${esc(tr('{name} is working on this', { name: n.split(' ')[1] }))}">${esc(n)}</span>`).join('')}
           <span class="avs">${it.assignees.map((a) => avatar(a.avatar, 16)).join('')}</span>
           <button class="go" data-act="pick" title="${pickLabel(it)} (O)">▶</button>
         </div>
@@ -319,6 +320,7 @@
       </div>
       <div class="d-head">
         <h3><span class="num">#${d.number}</span> ${esc(d.title)}</h3>
+        ${(window.together?.who(st.repo.full, d.number) || []).map((n) => `<div class="iss-meta iss-who">${esc(n)}</div>`).join('')}
         <div class="iss-meta">${stateBadge(d)} ${avatar(d.avatar)} <span><b>${esc(d.user)}</b> · ${ago(d.created)}</span></div>
         ${d.labels.length ? `<div class="lbls">${d.labels.map(labelHtml).join('')}</div>` : ''}
         ${d.assignees.length ? `<div class="iss-meta">${tr('Assigned to:')} ${d.assignees.map((a) => `${avatar(a.avatar)} ${esc(a.login)}`).join(', ')}</div>` : ''}
@@ -516,6 +518,7 @@
     project: () => (panel.hidden ? null : st.project),
     kind: () => st.kind,
     toClaude,
+    titleOf: (number) => st.items.find((i) => i.number === number)?.title || '',
     /** Someone started on an issue, or stopped. */
     redraw: () => { if (!panel.hidden && st.loaded && detailEl.hidden && !listEl.matches(':hover')) render(); },
     open: (number) => { switchKind('issues'); loadDetail(number); },

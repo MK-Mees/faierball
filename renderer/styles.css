@@ -822,3 +822,10 @@ button.fr-row:hover { background: var(--hover); }
 .tg-ask :is(select, textarea) { min-width: 0; font: inherit; color: var(--fg); background: var(--side); border: 1px solid var(--line); border-radius: 5px; padding: 6px 8px; }
 .tg-ask textarea { flex: 1; resize: none; field-sizing: content; max-height: 130px; }
 .tg-ask select[hidden] { display: none; }
+#iss-team { flex-shrink: 0; padding: 6px 8px; border-bottom: 1px solid var(--line); max-height: 132px; overflow: auto; }
+#iss-team[hidden], #issues:is(.changes, .together) #iss-team { display: none; }
+.it-row { display: flex; align-items: center; gap: 7px; width: 100%; padding: 4px 6px; background: transparent; border: 0; border-radius: 5px; color: var(--fg-soft); font-size: 12px; text-align: left; white-space: nowrap; }
+button.it-row:hover { background: var(--hover); }
+.it-row :is(.it-what, .it-branch) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.it-what { color: var(--blue); }
+.it-branch { flex: 0 1 auto; margin-left: auto; color: var(--muted); }

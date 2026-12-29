@@ -157,10 +157,11 @@ function setStatus(t, st) {
 const markSeen = () => shownTabs().forEach((t) => { if (['done', 'failed'].includes(t.status)) setStatus(t, ''); });
 window.addEventListener('focus', markSeen);
 
-api.onClaudeStatus((id, { status, sessionId }) => {
+api.onClaudeStatus((id, { status, sessionId, issue }) => {
   const t = tabById.get(id);
   if (!t || t.dead) return;
   if (sessionId && t.sessionId !== sessionId) { t.sessionId = sessionId; saveSession(); }
+  if (issue) window.together?.picked(t.project, { number: issue, title: '' });
   if (status === 'resumed') { if (t.status === 'waiting') setStatus(t, 'busy'); } else setStatus(t, status === 'answered' ? 'busy' : status);
   if (status !== 'busy') document.dispatchEvent(new CustomEvent('claudedone', { detail: { project: t.project } }));
 });

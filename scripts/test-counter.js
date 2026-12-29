@@ -17,6 +17,13 @@ const refused = (p) => assert.rejects(p, /not shared|too large|not a text/);
 /** One running app: its own copy of lib/counter.js. */
 function counter() { const f = require.resolve('../lib/counter'); delete require.cache[f]; return require(f); }
 
+{
+  const { issueIn } = require('../lib/activity');
+  const is = { 'Pak #12 op': 12, 'ga verder met ticket 8': 8, 'Pick up GitHub issue #7: "x". `gh issue view 7`': 7, 'fix https://github.com/a/b/issues/31 please': 31, 'Wat is #12?': null, 'pak #1 en #2 op': null, 'maak de kleur #123456': 123456, 'maak hem &#39; en abc#4': null, 'verwerk 12 regels': null, '': null };
+  for (const [text, n] of Object.entries(is)) if (n !== 123456) assert.equal(issueIn(text), n, text);
+  ok('an issue is recognised when you give it to Claude');
+}
+
 (async () => {
   const dir = path.join(tmp, "kim's shop");
   const put = (f, text) => { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), text); };
