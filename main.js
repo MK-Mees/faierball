@@ -13,6 +13,7 @@ const friends = require('./lib/friends');
 const tokens = require('./lib/tokens');
 const repos = require('./lib/repos');
 const counter = require('./lib/counter');
+const { watch } = require('./lib/watch');
 const macUpdate = require('./lib/mac-update');
 const preview = require('./lib/preview');
 const gitInfo = require('./lib/git');
@@ -254,6 +255,26 @@ function onFriendOnline({ id, username }) {
   if (win.isFocused()) win.webContents.send('friends:popup', id, 'online');
   else if (!toasts.has('friend ' + id)) friendToast(id, tr('🟢 {name} is online', { name: username }), tr('Click to say hello.'), true); // a message is more important
 }
+// ---------- Watching along with someone's Claude ----------
+const toPage = (...a) => { if (win && !win.isDestroyed()) win.webContents.send(...a); };
+const watching = watch({
+  send: (x) => friends.whisper(x),
+  teams: () => friends.actions.state().teams,
+  dirOf: (repo) => dirOf(repo),
+  onChange: (s) => toPage('watch', s),
+  onItems: (sid, items) => toPage('watch:items', sid, items),
+  onEnd: (x) => toPage('watch:end', x),
+  onAsk: ({ sid, username, repo }) => {
+    if (!win || win.isDestroyed() || win.isFocused()) return;
+    win.flashFrame(true);
+    if (settings.notify) friendToast(sid, tr('👁 {name} wants to watch along', { name: username }), tr('In {project}. You decide in fAIerball.', { project: repo.split('/')[1] }), false, () => {});
+  },
+});
+ipcMain.handle('watch', (_e, action, data) => {
+  if (!['ask', 'answer', 'stop', 'state'].includes(action)) throw new Error('Unknown action');
+  return watching[action](data || {});
+});
+app.on('before-quit', () => watching.stopAll());
 function onTeamInvite({ id }) {
   if (!win || win.isDestroyed() || !settings.notify) return;
   if (win.isFocused()) { win.webContents.send('teams:invite', false); return; }
@@ -850,8 +871,8 @@ app.whenReady().then(async () => {
   fixToastShortcut();
   watchRoot();
   account.setup({ file: path.join(app.getPath('userData'), 'account'), crypt: safeStorage, fetch: (url, opts) => net.fetch(url, opts), lang, packaged: app.isPackaged });
-  friends.setup({ dir: app.getPath('userData'), crypt: safeStorage, account, onMessage: onFriendMessage, onOnline: onFriendOnline, onInvite: onTeamInvite, onPost: (team, item) => findRepos().then(() => counter.onPost(team, item)).catch(() => {}), onChange: (s) => { if (win && !win.isDestroyed()) win.webContents.send('friends', s); } });
-  await claudeHooks.start(app.getPath('userData'), onClaudeStatus, (id, a) => win?.webContents.send('claude:activity', id, a), (e, id) => [newRules(id), teamWarning(e), counter.note(projectDir(sessionDirs.get(id)), id)].filter(Boolean).join('\n'), (id, pull) => { const dir = projectDir(sessionDirs.get(id)); if (dir) win?.webContents.send('team:pull', dir, pull); });
+  friends.setup({ dir: app.getPath('userData'), crypt: safeStorage, account, onMessage: onFriendMessage, onOnline: onFriendOnline, onInvite: onTeamInvite, onPost: (team, item) => findRepos().then(() => counter.onPost(team, item)).catch(() => {}), onChange: (s) => { if (win && !win.isDestroyed()) win.webContents.send('friends', s); watching?.check(); }, onLive: (m) => findRepos().then(() => watching?.hear(m)).catch(() => {}) });
+  await claudeHooks.start(app.getPath('userData'), onClaudeStatus, (id, a) => win?.webContents.send('claude:activity', id, a), (e, id) => [newRules(id), teamWarning(e), counter.note(projectDir(sessionDirs.get(id)), id)].filter(Boolean).join('\n'), (id, pull) => { const dir = projectDir(sessionDirs.get(id)); if (dir) win?.webContents.send('team:pull', dir, pull); }, (id, e) => { const dir = watching && projectDir(sessionDirs.get(id)); if (dir) watching.event(dir, e); });
   counter.setup({ dir: app.getPath('userData'), friends: friends.actions, dirOf, repoOf: (dir) => localRepos.get(dir) || null, enabled: counterOn, maybe: counterMaybe, issues: (repo) => openIssues(repo).catch(() => ''), activity: hubActivity, notify: onCounter, workOf: async (dir) => (await gitInfo.work(dir).catch(() => null))?.branch || '' });
   await counter.start();
   await findRepos().catch(() => {});

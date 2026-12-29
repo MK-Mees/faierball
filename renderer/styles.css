@@ -878,3 +878,33 @@ button.tg-event:hover { background: transparent; color: var(--fg); }
 .tg-strip { display: flex; align-items: flex-start; gap: 6px; }
 .tg-strip[hidden] { display: none; }
 .tg-strip img { max-height: 90px; max-width: 70%; border-radius: 8px; border: 1px solid var(--line); }
+
+/* ---------- Watching along ---------- */
+#watch-bar { border-bottom: 1px solid var(--accent); }
+.watch-line { display: flex; align-items: center; gap: 8px; padding: 6px 12px; font-size: 13px; }
+.watch-line.on { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.watch-text { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.4; }
+.watch-text small { display: block; color: var(--muted); font-size: 11.5px; }
+.watch-line button { flex-shrink: 0; padding: 4px 12px; }
+.tg-watch { align-self: flex-start; margin-top: 4px; padding: 2px 8px; font-size: 12px; white-space: normal; text-align: left; }
+.watch-top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.watch-top span { flex: 1; min-width: 60px; font-size: 12px; }
+.w-live { color: var(--green); }
+.w-live::before { content: "● "; }
+.w-feed { flex: 1; min-height: 0; overflow: auto; outline: none; display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; line-height: 1.45; user-select: text; }
+.w-row { flex-shrink: 0; min-width: 0; overflow-wrap: anywhere; }
+.w-text { white-space: pre-wrap; }
+.w-you { padding: 6px 9px; background: var(--hover); border-radius: 8px; }
+.w-ask, .w-wait { color: var(--accent); }
+.w-done, .w-gap { color: var(--muted); font-size: 11.5px; }
+.w-failed, .w-row.bad .w-mark { color: var(--red, #f7768e); }
+.w-agent { display: block; color: var(--muted); }
+.w-top { display: flex; gap: 6px; align-items: baseline; font: 12px/1.5 "Cascadia Mono", Consolas, Menlo, monospace; }
+.w-icon, .w-mark { flex-shrink: 0; color: var(--muted); }
+.w-row.ok .w-mark { color: var(--green); }
+.w-what { flex: 1; min-width: 0; white-space: pre-wrap; max-height: 9em; overflow: auto; }
+.w-row > small { padding-left: 18px; }
+.w-diff { margin-top: 3px; font: 11.5px/1.5 "Cascadia Mono", Consolas, Menlo, monospace; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; white-space: pre-wrap; }
+.w-diff div { padding: 0 7px; min-height: 1.5em; }
+.w-diff .add { background: color-mix(in srgb, var(--green) 16%, transparent); }
+.w-diff .del { background: color-mix(in srgb, #f7768e 16%, transparent); }

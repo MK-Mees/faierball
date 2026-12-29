@@ -372,10 +372,10 @@ const ok = (what) => console.log('✓ ' + what);
   ok('a new computer gets the key from someone in the team');
 
   // what everybody is working on
-  const work = { repo: 'Acme/webshop', branch: 'login', issue: 7, title: 'Inloggen', files: ['app/Login.php'], claude: 'busy', answers: true };
+  const work = { repo: 'Acme/webshop', branch: 'login', issue: 7, title: 'Inloggen', files: ['app/Login.php'], claude: 'busy', answers: true, watch: true };
   await kim.do('teamStatus', { id: T, projects: [work, { ...work, repo: 'Kim/prive' }] });
   await ann1.sync();
-  assert.deepEqual(team(ann1).work, [{ ...work, member: team(ann1).members[1].id, username: 'Kim', icon: 'robot', me: false }]);
+  assert.deepEqual(team(ann1).work, [{ ...work, key: w.devices.find((x) => x.user === 'Kim').key, member: team(ann1).members[1].id, username: 'Kim', icon: 'robot', me: false }]);
   assert.deepEqual(team(kim).work, []);
   assert(!JSON.stringify([w.teams, w.seen]).match(/Login|Inloggen|prive/));
   const n1 = w.told;

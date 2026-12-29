@@ -61,6 +61,14 @@ function fakeServer() {
       give(t, device, d.envelopes);
       return done(200, { version: t.version, generation: t.generation });
     }
+    if (what === 'live') {
+      const to = s.devices.find((x) => x.key === d.key && t.members.some((m) => m.user === x.user && m.joined));
+      if (!to || !s.live) return [404, {}];
+      if (d.body.length > 8000) return [422, {}];
+      (s.lives ||= []).push(d.body);
+      for (const x of s.sockets) if (x.channel === channels.get(to.session)) setTimeout(() => x.say('live', { team: t.id, member: own.id, key: device.key, body: d.body }));
+      return [204];
+    }
     if (what === 'photos' && method === 'POST') { const id = 'T'.padEnd(20, '0') + String(++s.n).padStart(6, '0'); (t.photos ||= {})[id] = d.body; return done(201, { id }); }
     if (what === 'photos') { const body = t.photos?.[url.split('/').pop()]; return body ? done(200, { body }) : [404, {}]; }
     if (what === 'members' && method === 'POST') {
@@ -159,7 +167,7 @@ function client(s, user, dir, request = null) {
   const app = { friends: require(file), user, session: Symbol(user), news: [], came: [], invited: [], heard: [], offline: false, dir: path.join(dir) };
   const crypt = { isEncryptionAvailable: () => true, encryptString: (t) => Buffer.from(t), decryptString: (b) => b.toString() };
   app.start = () => app.friends.setup({
-    dir, crypt, live: { Socket: s?.Socket, wait: () => 50 }, onChange: (st) => { app.state = st; }, onMessage: (m) => app.news.push(m.username), onOnline: (m) => app.came.push(m.username), onInvite: (t) => app.invited.push(t.name), onPost: (t, p) => { app.heard.push(p); app.onPost?.(t, p); },
+    dir, crypt, live: { Socket: s?.Socket, wait: () => 50 }, onLive: (m) => app.onLive?.(m), onChange: (st) => { app.state = st; }, onMessage: (m) => app.news.push(m.username), onOnline: (m) => app.came.push(m.username), onInvite: (t) => app.invited.push(t.name), onPost: (t, p) => { app.heard.push(p); app.onPost?.(t, p); },
     account: {
       identity: () => 'test ' + user.toLowerCase(), state: () => ({ account: { username: user } }),
       request: request || (async (method, url, body) => {

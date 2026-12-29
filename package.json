@@ -11,6 +11,7 @@
     "smoke": "node scripts/test-friends.js && node scripts/smoke.js",
     "test:friends": "node scripts/test-friends.js",
     "test:counter": "node scripts/test-counter.js",
+    "test:watch": "node scripts/test-watch.js",
     "release": "node scripts/release.js"
   },
   "keywords": [],

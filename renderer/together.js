@@ -103,7 +103,7 @@
         began(p, projStatus(p) === 'busy' ? it?.number || 0 : it ? null : 0, it?.title);
         work.set(p, { repo, branch: g.branch, files: g.files, claude: projStatus(p), issue: it?.number || null, title: it?.title || '' });
       }
-      for (const t of teams) await api.friends('teamStatus', { id: t.id, projects: [...work].filter(([, w]) => !quiet(t.id) && t.projects.some((r) => same(r, w.repo))).map(([, w]) => ({ ...w, answers: counterTeams.includes(t.id) })) });
+      for (const t of teams) await api.friends('teamStatus', { id: t.id, projects: [...work].filter(([, w]) => !quiet(t.id) && t.projects.some((r) => same(r, w.repo))).map(([, w]) => ({ ...w, watch: true, answers: counterTeams.includes(t.id) })) });
       warn();
       render();
     } catch {} finally { looking = false; }
@@ -155,6 +155,7 @@
     top.append(make('span', 'avatar online', window.teams.icon(w.icon)), make('b', '', w.me ? tr('You, on another computer') : w.username));
     if (w.claude) top.append(make('span', 'tg-claude ' + w.claude, CLAUDE[w.claude].replace('{t}', tr(SAYS[w.claude]))));
     c.append(top);
+    const eye = window.watching.button(teamOf(p, w.repo), w);
     const what = make('div', 'tg-what');
     if (w.issue) {
       const title = w.title || window.issuesPanel.titleOf(w.issue);
@@ -166,6 +167,7 @@
     c.append(what);
     what.append(make('span', 'tg-branch', '⎇ ' + (w.branch || '?')));
     what.lastChild.title = w.branch;
+    if (eye) c.append(eye);
     const both = w.me ? [] : clash(p, w);
     if (both.length) c.append(make('div', 'tg-warn', '⚠ ' + (both.length === 1 ? tr('You are both working in this file. Agree on who does what.') : tr('You are both working in {n} files. Agree on who does what.', { n: both.length }))));
     if (w.files.length) {
@@ -624,12 +626,14 @@
     const now = team ? team.work.filter((w) => same(w.repo, repo)) : [];
     const old = counter.on && about === p ? tabsOf(p).filter((t) => isClaude(t) && !t.dead && !t.lazy && !counter.tabs.includes(t.id)) : [];
     const waits = talk.some((x) => taken(x) && !answerTo(x)); // so that "thinking" ends, also when no answer comes
-    const key = JSON.stringify([p, repo, team, now, mine.get(p), busy, document.documentElement.lang, window.teams.all().map((t) => [t.id, t.name]), window.teams.friends().map((x) => x.id), window.teams.on(), about === p && [talk, counter], old.length, waits, new Date().toDateString()]);
+    const key = JSON.stringify([window.watching.key(), p, repo, team, now, mine.get(p), busy, document.documentElement.lang, window.teams.all().map((t) => [t.id, t.name]), window.teams.friends().map((x) => x.id), window.teams.on(), about === p && [talk, counter], old.length, waits, new Date().toDateString()]);
     if ((key === shown || el.contains(document.activeElement?.closest?.('select'))) && !force) return;
     shown = key;
     const box = el.querySelector('.tg-talk');
     if (box) low = low || box.scrollHeight - box.scrollTop - box.clientHeight < 40;
     const was = box?.scrollTop || 0;
+    const feed = el.querySelector('.w-feed');
+    const at2 = feed && [feed.scrollTop, feed.scrollHeight - feed.scrollTop - feed.clientHeight < 60];
     const field = [input, ruleInput].find((x) => x === document.activeElement);
     const typing = field && [field.selectionStart, field.selectionEnd];
     const d = team ? `${p} ${team.id}` : '';
@@ -662,8 +666,9 @@
       const people = make('div', 'tg-now');
       if (now.length) people.append(...now.map((w) => card(p, w)));
       else people.append(make('small', 'muted', team.members.some((m) => !m.me && m.joined) ? tr('Nobody else is working on this now.') : tr('You are the only one here. Invite someone with ⚙.')));
-      parts.push(head, people, rules(team, repo), chat(p, repo, team));
-      if (old.length) {
+      const live = window.watching.parts(repo);
+      if (live) parts.push(...live); else parts.push(head, people, rules(team, repo), chat(p, repo, team));
+      if (old.length && !live) {
         const line = make('div', 'tg-person');
         const b = make('button', 'primary', tr('Restart'));
         b.type = 'button';
@@ -679,10 +684,12 @@
       send.title = tr('Send (Enter)');
       send.setAttribute('aria-label', send.title);
       send.disabled = busy;
-      parts.push(photoStrip, form);
-      if (counter.answers) parts.push(make('small', 'muted tg-used', tr('Today your Claude answered {n} of at most {max} questions of others, {tokens} tokens.', { n: counter.answers, max: counter.max, tokens: num(counter.tokens) })));
+      if (!live) parts.push(photoStrip, form);
+      if (counter.answers && !live) parts.push(make('small', 'muted tg-used', tr('Today your Claude answered {n} of at most {max} questions of others, {tokens} tokens.', { n: counter.answers, max: counter.max, tokens: num(counter.tokens) })));
     }
     el.replaceChildren(...parts);
+    const again2 = el.querySelector('.w-feed');
+    if (again2) again2.scrollTop = !at2 || at2[1] ? again2.scrollHeight : at2[0];
     const next = el.querySelector('.tg-talk');
     if (next) {
       next.scrollTop = low ? next.scrollHeight : was;
@@ -700,7 +707,7 @@
     picked, render: () => { render(true); fadeIn(el, 'none'); look(); hear(); }, focus: () => (el.contains(input) ? input : el).focus(),
     /** Who works on this issue? */
     who: (repo, number) => [...new Set(others(repo).filter((w) => w.issue === number && !w.me).map((w) => `${sign(w)} ${w.username} ⎇ ${w.branch || '?'}`))],
-    bar, unread, event, open: (p) => open(p), teamPrefs, setTeamPrefs, texts: () => [TELL(), CONSULT()],
+    redraw: () => render(), bar, unread, event, open: (p) => open(p), teamPrefs, setTeamPrefs, texts: () => [TELL(), CONSULT()],
   };
   api.onCounterNote((text, repo) => {
     const p = window.issuesPanel?.project();
