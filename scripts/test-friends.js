@@ -372,7 +372,7 @@ const ok = (what) => console.log('✓ ' + what);
   ok('a new computer gets the key from someone in the team');
 
   // what everybody is working on
-  const work = { repo: 'Acme/webshop', branch: 'login', issue: 7, title: 'Inloggen', files: ['app/Login.php'], claude: 'busy' };
+  const work = { repo: 'Acme/webshop', branch: 'login', issue: 7, title: 'Inloggen', files: ['app/Login.php'], claude: 'busy', answers: true };
   await kim.do('teamStatus', { id: T, projects: [work, { ...work, repo: 'Kim/prive' }] });
   await ann1.sync();
   assert.deepEqual(team(ann1).work, [{ ...work, member: team(ann1).members[1].id, username: 'Kim', icon: 'robot', me: false }]);

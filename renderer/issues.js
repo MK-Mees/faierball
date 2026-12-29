@@ -518,6 +518,7 @@
     project: () => (panel.hidden ? null : st.project),
     kind: () => st.kind,
     toClaude,
+    md,
     titleOf: (number) => st.items.find((i) => i.number === number)?.title || '',
     /** Someone started on an issue, or stopped. */
     redraw: () => { if (!panel.hidden && st.loaded && detailEl.hidden && !listEl.matches(':hover')) render(); },

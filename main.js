@@ -517,10 +517,8 @@ function dirOf(repo) {
   const all = [...localRepos].filter(([, r]) => r.toLowerCase() === repo.toLowerCase()).map(([d]) => d);
   return all.find((d) => counterOn(d)) || all[0] || null;
 }
-/** Is it on? What you chose for the project itself goes first, then what you chose for the team. Without `team`: in any of its teams. */
+/** Is it on? You choose that per team. Without `team`: in any of the teams of this project. */
 function counterOn(dir, team) {
-  if ((settings.counter || []).includes(dir)) return true;
-  if ((settings.counterOff || []).includes(dir)) return false;
   const on = settings.counterTeams || [];
   if (team) return on.includes(team);
   const repo = localRepos.get(dir)?.toLowerCase();
@@ -532,31 +530,37 @@ const saveSettings = () => fs.writeFile(SETTINGS_FILE(), JSON.stringify(settings
 /** The project that a folder is in. */
 const projectDir = (dir) => (dir && inside(dir) ? path.join(settings.root, path.relative(settings.root, dir).split(path.sep)[0]) : dir);
 ipcMain.handle('counter:info', (_e, dir) => ({ on: counterOn(dir), ...counter.info(dir) }));
-ipcMain.handle('counter:set', async (_e, dir, on) => {
+/** Something for everyone in the team. With "@claude" in it, the shared Claude answers. */
+ipcMain.handle('counter:chat', async (_e, dir, team, text) => {
   if (!inside(dir)) throw new Error(tr('Outside the project'));
-  const rest = (list) => (list || []).filter((d) => d !== dir);
-  settings = { ...settings, counter: [...rest(settings.counter), ...(on ? [dir] : [])], counterOff: [...rest(settings.counterOff), ...(on ? [] : [dir])] };
-  await saveSettings();
-  if (on) { await findRepos(); counter.wake(dir); } else counter.halt(dir);
+  const repo = (await findRepos()).get(dir);
+  const r = await friends.actions.teamSay({ id: team, repo, kind: 'chat', text });
+  const item = r.ok && /(^|[^\w@])@claude\b/i.test(text) && friends.actions.teamTalk({ repo }).find((x) => x.id === r.id);
+  if (item) counter.group(dir, team, item);
+  return r;
 });
+ipcMain.handle('counter:stop', (_e, dir) => counter.halt(dir));
+async function openIssues(repo) {
+  const { data } = await ghApi(`repos/${repo}/issues?state=open&per_page=60&sort=updated`);
+  return data.filter((i) => !i.pull_request).map((i) => `#${i.number} ${i.title}${i.labels.length ? ` [${i.labels.map((l) => l.name).join(', ')}]` : ''} (${i.assignees.map((a) => a.login).join(', ') || 'nobody assigned'})`).join('\n');
+}
 ipcMain.handle('counter:teams', () => settings.counterTeams || []);
-/** For all projects of a team, also those that come later. What was chosen for its projects one by one is forgotten. */
+/** For all projects of a team, also those that come later. */
 ipcMain.handle('counter:setTeam', async (_e, id, on) => {
   id = String(id).slice(0, 40);
   await findRepos();
   const projects = friends.actions.state().teams.find((t) => t.id === id)?.projects.map((r) => r.toLowerCase()) || [];
   const dirs = [...localRepos].filter(([, r]) => projects.includes(r.toLowerCase())).map(([d]) => d);
-  const rest = (list) => (list || []).filter((d) => !dirs.includes(d));
-  settings = { ...settings, counter: rest(settings.counter), counterOff: rest(settings.counterOff), counterTeams: [...(settings.counterTeams || []).filter((x) => x !== id), ...(on ? [id] : [])] };
+  settings = { ...settings, counterTeams: [...(settings.counterTeams || []).filter((x) => x !== id), ...(on ? [id] : [])] };
   await saveSettings();
   for (const d of dirs) if (counterOn(d)) counter.wake(d); else counter.halt(d);
 });
 /** A message or a proposal from someone in the team. */
-function onCounter(kind, team, item) {
+function onCounter(kind, team, item, dir) {
   if (!win || win.isDestroyed() || !settings.notify) return;
-  const title = kind === 'request' ? tr('💡 {name} has a proposal', { name: item.username }) : tr('📣 Message from {name}', { name: item.username });
-  if (win.isFocused()) { win.webContents.send('counter:note', title); return; }
-  friendToast('team ' + team.id, title, tr('Click to see it.'), kind !== 'request', () => win?.webContents.send('counter:open', item.repo));
+  const title = kind === 'chat' ? tr('💬 {name} in {project}', { name: item.username, project: path.basename(dir) }) : kind === 'request' ? tr('💡 {name} has a proposal', { name: item.username }) : tr('📣 Message from {name}', { name: item.username });
+  if (win.isFocused()) { win.webContents.send('counter:note', title, item.repo); return; }
+  friendToast('team ' + team.id, title, tr('Click to see it.'), kind === 'tell', () => win?.webContents.send('counter:open', item.repo));
 }
 
 // Which files others are changing, per project: { folder: { file in lower case: [names] } }
@@ -780,7 +784,7 @@ app.whenReady().then(async () => {
   account.setup({ file: path.join(app.getPath('userData'), 'account'), crypt: safeStorage, fetch: (url, opts) => net.fetch(url, opts), lang, packaged: app.isPackaged });
   friends.setup({ dir: app.getPath('userData'), crypt: safeStorage, account, onMessage: onFriendMessage, onOnline: onFriendOnline, onInvite: onTeamInvite, onPost: (team, item) => findRepos().then(() => counter.onPost(team, item)).catch(() => {}), onChange: (s) => { if (win && !win.isDestroyed()) win.webContents.send('friends', s); } });
   await claudeHooks.start(app.getPath('userData'), onClaudeStatus, (id, a) => win?.webContents.send('claude:activity', id, a), (e, id) => [teamWarning(e), counter.note(projectDir(sessionDirs.get(id)), id)].filter(Boolean).join('\n'));
-  counter.setup({ dir: app.getPath('userData'), friends: friends.actions, dirOf, repoOf: (dir) => localRepos.get(dir) || null, enabled: counterOn, maybe: counterMaybe, notify: onCounter, workOf: async (dir) => (await gitInfo.work(dir).catch(() => null))?.branch || '' });
+  counter.setup({ dir: app.getPath('userData'), friends: friends.actions, dirOf, repoOf: (dir) => localRepos.get(dir) || null, enabled: counterOn, maybe: counterMaybe, issues: (repo) => openIssues(repo).catch(() => ''), notify: onCounter, workOf: async (dir) => (await gitInfo.work(dir).catch(() => null))?.branch || '' });
   await counter.start();
   await findRepos().catch(() => {});
   setTimeout(shareTokens, 60e3);

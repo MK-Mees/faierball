@@ -219,7 +219,7 @@
       const r = await act('teamAccept', { id: t.id });
       if (r?.ok) show(t.id);
     }));
-    return [make('p', '', tr('{name} invites you', { name: t.members.find((m) => m.role === 'owner')?.username || '' }) + '. ' + tr('Choose once what you do in this team. It counts for all its projects, also new ones. You can change it later, for the team or for one project.')),
+    return [make('p', '', tr('{name} invites you', { name: t.members.find((m) => m.role === 'owner')?.username || '' }) + '. ' + tr('Choose once what you do in this team. It counts for all its projects, also new ones. You can change it later under Teams.')),
       ...choices(joining), end];
   }
 
@@ -246,6 +246,25 @@
     parts.push(make('h4', '', tr('New team')), nameForm('', tr('Create'), async (name) => { const r = await act('teamCreate', { name }); if (r?.ok) { if (team(r.id)?.joined) show(r.id); else opening = r.id; } }));
     parts.push(make('small', 'muted', tr('🔒 The names of teams and projects are end-to-end encrypted. Our server only knows who is in a team.')));
     return parts;
+  }
+
+  /** Let someone into the code of all projects of the team, after asking. */
+  async function access(t, name) {
+    if (busy) return;
+    busy = true;
+    error();
+    draw(true);
+    let problemText = '';
+    try {
+      const login = await window.teams.github(name);
+      if (!login) { flash(tr('{name} has no GitHub name in their profile yet. Ask them to fill it in, or give access on GitHub.', { name })); return; }
+      const missing = [];
+      for (const repo of t.projects) if (!(await api.ghAccess(repo, login))) missing.push(repo);
+      if (!missing.length) { flash(tr('{name} can already reach the code ✓', { name })); return; }
+      if (!(await ask({ title: tr('Give {name} access on GitHub?', { name }), body: tr('{login} can then read and change the code of {repo}. Check that this is the right GitHub account.', { login: '@' + login, repo: missing.join(', ') }), ok: tr('Give access') }))) return;
+      for (const repo of missing) await api.ghGive(repo, login);
+      flash(tr('{name} has access now, as soon as they get the project ✓', { name }));
+    } catch (ex) { problemText = reason(ex); } finally { busy = false; draw(true); if (problemText) error(problemText); }
   }
 
   function teamParts(t) {
@@ -280,6 +299,7 @@
     parts.push(make('h4', '', tr('People')));
     for (const m of t.members) {
       const controls = [];
+      if (!m.me && m.joined && t.projects.length) controls.push(button('🔑 GitHub', 'ghost', () => access(t, m.username), tr('Give access to the code on GitHub')));
       if (t.role === 'owner' && !m.me && m.joined) {
         const s = make('select');
         s.setAttribute('aria-label', tr('Role of {name}', { name: m.username }));

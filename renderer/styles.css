@@ -784,22 +784,16 @@ button.fr-row:hover { background: var(--hover); }
 #teams-error:not(:empty) { padding-bottom: 12px; }
 
 /* ---------- Together ---------- */
-#together { display: none; flex: 1; flex-direction: column; gap: 8px; min-height: 0; padding: 10px 12px; overflow: auto; outline: none; font-size: 13px; }
+#together { display: none; flex: 1; flex-direction: column; gap: 8px; min-height: 0; padding: 8px 12px 10px; overflow: auto; outline: none; font-size: 13px; }
 #issues.together #together { display: flex; }
 #issues.together :is(.iss-filters, #iss-list, #iss-detail, #iss-status) { display: none; }
-#together > * { flex-shrink: 0; }
-#together p { margin: 10px 4px; line-height: 1.5; text-align: center; }
-#together h4 { margin: 8px 0 0; font-size: 12px; color: var(--muted); }
-#together .check { display: flex; align-items: flex-start; gap: 8px; margin-top: 6px; font-size: 12px; line-height: 1.45; color: var(--muted); }
+#together > p { margin: 10px 4px; line-height: 1.5; text-align: center; }
 #together .row-input select { flex: 1; min-width: 0; padding: 6px 8px; font: inherit; color: var(--fg); background: var(--side); border: 1px solid var(--line); border-radius: 5px; }
 .cnt.warn { background: var(--accent); color: var(--on-accent); }
-.tg-card { display: flex; flex-direction: column; gap: 5px; padding: 10px; background: var(--side); border: 1px solid var(--line); border-radius: 8px; }
 .tg-top { display: flex; align-items: center; gap: 8px; }
 .tg-top b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tg-claude { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
-.tg-issue { padding: 0; background: transparent; border: 0; color: var(--blue); text-align: left; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tg-issue:hover { text-decoration: underline; background: transparent; }
-.tg-branch { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .tg-warn { padding: 6px 8px; font-size: 12px; line-height: 1.4; border: 1px solid var(--accent); border-radius: 6px; }
 .tg-card summary { cursor: pointer; font-size: 12px; color: var(--muted); }
 .tg-file { padding: 2px 0 0 14px; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -807,21 +801,11 @@ button.fr-row:hover { background: var(--hover); }
 .tg-file.both { color: var(--accent); font-weight: 600; }
 .tg-person { display: flex; align-items: center; gap: 8px; }
 .tg-person > :nth-child(2) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.tg-person.away > :first-child { opacity: .5; }
 .tg-person button { padding: 2px 8px; font-size: 11.5px; }
 .iss-who { color: var(--accent); }
-.tg-talk { display: flex; flex-direction: column; gap: 6px; max-height: 380px; overflow: auto; }
-.tg-say { align-self: flex-start; max-width: 92%; padding: 7px 10px; background: var(--side); border: 1px solid var(--line); border-radius: 8px 8px 8px 3px; }
-.tg-say.own { align-self: flex-end; border-radius: 8px 8px 3px 8px; background: color-mix(in srgb, var(--accent) 12%, var(--panel)); }
-.tg-say small { color: var(--muted); font-size: 11px; }
-.tg-text { margin-top: 3px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .tg-wait { display: block; margin-top: 4px; font-style: italic; }
 .tg-do { display: flex; gap: 6px; margin-top: 7px; }
 .tg-do button { padding: 4px 10px; font-size: 12.5px; }
-.tg-ask { display: flex; gap: 6px; }
-.tg-ask :is(select, textarea) { min-width: 0; font: inherit; color: var(--fg); background: var(--side); border: 1px solid var(--line); border-radius: 5px; padding: 6px 8px; }
-.tg-ask textarea { flex: 1; resize: none; field-sizing: content; max-height: 130px; }
-.tg-ask select[hidden] { display: none; }
 #iss-team { flex-shrink: 0; padding: 6px 8px; border-bottom: 1px solid var(--line); max-height: 132px; overflow: auto; }
 #iss-team[hidden], #issues:is(.changes, .together) #iss-team { display: none; }
 .it-row { display: flex; align-items: center; gap: 7px; width: 100%; padding: 4px 6px; background: transparent; border: 0; border-radius: 5px; color: var(--fg-soft); font-size: 12px; text-align: left; white-space: nowrap; }
@@ -831,5 +815,36 @@ button.it-row:hover { background: var(--hover); }
 .it-branch { flex: 0 1 auto; margin-left: auto; color: var(--muted); }
 .team-check { display: flex; align-items: flex-start; gap: 9px; padding: 5px 8px; font-size: 12.5px; line-height: 1.5; color: var(--fg-soft); }
 .team-check input { flex-shrink: 0; margin-top: 3px; }
-.tg-all { align-self: flex-start; padding: 0; background: transparent; border: 0; color: var(--blue); font-size: 12px; }
-.tg-all:hover { background: transparent; text-decoration: underline; }
+#together > * { flex-shrink: 0; }
+.tg-head { display: flex; align-items: center; gap: 8px; min-height: 26px; }
+.tg-head :is(b, select) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; }
+.tg-head select { padding: 4px 6px; font: inherit; color: var(--fg); background: var(--side); border: 1px solid var(--line); border-radius: 5px; }
+.tg-head button { padding: 2px 8px; border: 0; font-size: 15px; }
+.tg-now { display: flex; flex-direction: column; gap: 6px; max-height: 34%; overflow: auto; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.tg-card { display: flex; flex-direction: column; gap: 4px; flex-shrink: 0; padding: 7px 10px; background: var(--side); border: 1px solid var(--line); border-radius: 8px; }
+.tg-what { display: flex; align-items: baseline; gap: 10px; min-width: 0; padding-left: 2px; }
+.tg-issue { flex: 0 1 auto; min-width: 0; padding: 0; background: transparent; border: 0; color: var(--blue); text-align: left; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tg-branch { flex: 0 1 auto; min-width: 0; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text; }
+#together > .tg-talk { flex: 1 1 0; min-height: 120px; display: flex; flex-direction: column; gap: 8px; overflow: auto; padding: 2px 2px 4px; }
+.tg-talk > :first-child { margin-top: auto; } /* a short chat stays near what you type */
+.tg-say { flex-shrink: 0; align-self: flex-start; max-width: 90%; padding: 7px 11px 8px; background: var(--side); border: 1px solid var(--line); border-radius: 10px 10px 10px 3px; }
+.tg-say.own { align-self: flex-end; border-radius: 10px 10px 3px 10px; background: color-mix(in srgb, var(--blue) 14%, var(--panel)); }
+.tg-say.claude { align-self: stretch; max-width: none; border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); background: color-mix(in srgb, var(--accent) 7%, var(--panel)); border-radius: 10px; }
+.tg-say.claude > button { margin-top: 6px; padding: 2px 10px; font-size: 12px; }
+.tg-by { display: flex; align-items: baseline; gap: 6px; font-size: 12px; }
+.tg-by small, .tg-consult small { color: var(--muted); font-size: 11px; }
+.tg-text { margin-top: 3px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.tg-md { padding: 3px 0 0; font-size: 13px; user-select: text; }
+.tg-md > :last-child { margin-bottom: 0; }
+.tg-at { color: var(--accent); }
+.tg-consult { flex-shrink: 0; font-size: 12px; color: var(--fg-soft); }
+.tg-consult summary { cursor: pointer; padding: 3px 2px; color: var(--muted); }
+.tg-consult[open] { padding: 2px 10px 8px; border-left: 2px solid var(--line); }
+.tg-hello { display: flex; flex-direction: column; align-items: center; gap: 8px; margin: auto; padding: 16px 12px; text-align: center; line-height: 1.5; color: var(--muted); }
+.tg-hello b { color: var(--fg); }
+.tg-hello button { font-size: 12.5px; }
+.tg-ask { display: flex; align-items: flex-end; gap: 6px; }
+.tg-ask textarea { flex: 1; min-width: 0; resize: none; field-sizing: content; max-height: 130px; font: inherit; line-height: 1.45; color: var(--fg); background: var(--side); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+.tg-ask textarea:focus { border-color: var(--blue); outline: none; }
+.tg-ask button { padding: 8px 11px; }
+.tg-used { font-size: 11px; }
