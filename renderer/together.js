@@ -376,13 +376,13 @@
       if (!it) { flash(tr('Someone else was just ahead of you.')); return; }
       flash(tr('Issue #{number} is on GitHub ✓', { number: it.number }));
       window.issuesPanel.refresh();
-      if (pick) await window.issuesPanel.pickUp({ ...it, isPR: false });
+      if (pick) await window.issuesPanel.pickUp({ ...it, isPR: false }, await pictureFile(t, x));
     });
     if (made) {
       c.append(make('small', 'muted', made.me ? tr('✓ Created by you') : tr('✓ Created by {name}', { name: made.username })));
       add(tr('Open'), 'ghost', () => window.issuesPanel.open(made.number));
       const repo = window.teams.here()[p];
-      if (!others(repo).some((w) => w.issue === made.number)) add('▶ ' + tr('Pick up with Claude'), 'ghost', () => window.issuesPanel.pickUp({ number: made.number, title: x.title, url: `https://github.com/${repo}/issues/${made.number}`, isPR: false }));
+      if (!others(repo).some((w) => w.issue === made.number)) add('▶ ' + tr('Pick up with Claude'), 'ghost', async () => window.issuesPanel.pickUp({ number: made.number, title: x.title, url: `https://github.com/${repo}/issues/${made.number}`, isPR: false }, await pictureFile(t, x)));
     } else if (going) c.append(make('small', 'tg-wait', tr('Being created…')));
     else if (no) c.append(make('small', 'muted', tr('Not needed')));
     else {
@@ -395,6 +395,52 @@
     if (box.children.length) c.append(box);
     return c;
   }
+  // ---------- Pictures ----------
+  const pictures = new Map(); // post -> its address on this page
+  function picture(t, x) {
+    if (x.photo.gone) return make('small', 'muted', tr('📷 This photo is no longer available'));
+    const b = make('button', 'tg-pic');
+    b.type = 'button';
+    b.title = tr('Enlarge');
+    b.setAttribute('aria-label', b.title);
+    b.style.aspectRatio = Math.min(2.5, Math.max(0.6, x.photo.w / x.photo.h));
+    b.style.width = Math.max(120, Math.min(280, x.photo.w)) + 'px';
+    const img = make('img');
+    img.alt = x.text || tr('Photo');
+    if (!pictures.has(x.id)) {
+      const found = api.friends('teamPhoto', { id: t.id, post: x.id }).then((p) => (p ? URL.createObjectURL(new Blob([p.bytes], { type: p.type })) : null));
+      pictures.set(x.id, found);
+      found.then((src) => { if (!src) pictures.delete(x.id); }, () => pictures.delete(x.id)); // later again
+    }
+    const src = pictures.get(x.id);
+    Promise.resolve(src).then((s) => { if (s) { img.src = s; pictures.set(x.id, s); } }, () => {});
+    if (typeof src === 'string') img.src = src;
+    b.append(img);
+    b.addEventListener('click', () => { if (img.src) window.enlargePhoto(img.src); });
+    return b;
+  }
+  /** The picture that a post is about, as a file for your own Claude, or null. */
+  async function pictureFile(t, x) {
+    const post = x.photo ? x : talk.find((y) => y.id === x.pic && y.photo);
+    return post ? api.teamPicture(t.id, post.id) : null;
+  }
+  /** Under a picture: what you can do with it. */
+  function pictureDo(p, t, x) {
+    const box = make('div', 'tg-do');
+    box.append(button(tr('✨ Make an issue'), 'ghost', () => run(async () => {
+      const r = await api.counterChat(p, t.id, tr('@claude make an issue of this picture'), { pic: x.id });
+      if (!r.ok) throw new Error(window.teams.problem(r));
+      low = true;
+      await hear();
+    })), button('▶ ' + tr('Give to Claude'), 'ghost', () => run(async () => {
+      const file = await pictureFile(t, x);
+      if (!file) throw new Error(tr('📷 This photo is no longer available'));
+      await window.issuesPanel.toClaude(p, (x.text || tr('Look at this picture.')).replace(/\s*\n\s*/g, ' '), false, file);
+      flash(tr('It is ready in Claude. Read it, and press Enter to send it.'));
+    })));
+    return box;
+  }
+
   function said(p, repo, t, x) {
     if (x.kind === 'ask') return consult(t, x);
     const m = memberOf(t, x.member);
@@ -402,7 +448,10 @@
     const top = make('div', 'tg-by');
     const to = x.to && memberOf(t, x.to);
     top.append(make('span', '', x.claude ? '✳' : window.teams.icon(m?.icon)), make('b', '', nameOf(x) + (to ? ' → ' + (to.me ? tr('you') : to.username) : '')), make('small', '', ({ tell: '📣 ', request: '💡 ', reply: '↩ ' }[x.kind] || '') + time(x.at)));
-    b.append(top, x.claude ? rich(x.text) : plain(t, x.text));
+    b.append(top);
+    if (x.photo) b.append(picture(t, x));
+    if (x.text) b.append(x.claude ? rich(x.text) : plain(t, x.text));
+    if (x.photo && !x.photo.gone && x.kind === 'chat') b.append(pictureDo(p, t, x));
     if (x.kind === 'request' && to?.me && (!x.me || x.re) && !talk.some((y) => y.re === x.id && y.kind === 'reply')) {
       const box = make('div', 'tg-do');
       const reply = (ok, text) => run(async () => { const a = await api.friends('teamSay', { id: x.team, repo, kind: 'reply', re: x.id, to: x.member, ok, text }); if (!a.ok) throw new Error(window.teams.problem(a)); await hear(); });
@@ -412,7 +461,7 @@
       yes.disabled = no.disabled = busy;
       yes.addEventListener('click', async () => {
         await reply(true, tr('I am on it 👍'));
-        await window.issuesPanel.toClaude(p, (x.me ? tr('Claude proposes this in the chat of our team. Look at it critically first, and tell me your plan before you change anything:') : tr('{name} proposes this for our project. Look at it critically first, and tell me your plan before you change anything:', { name: x.username })) + ' ' + x.text.replace(/\s*\n\s*/g, ' '), false);
+        await window.issuesPanel.toClaude(p, (x.me ? tr('Claude proposes this in the chat of our team. Look at it critically first, and tell me your plan before you change anything:') : tr('{name} proposes this for our project. Look at it critically first, and tell me your plan before you change anything:', { name: x.username })) + ' ' + x.text.replace(/\s*\n\s*/g, ' '), false, await pictureFile(t, x));
         flash(tr('It is ready in Claude. Read it, and press Enter to send it.'));
       });
       no.addEventListener('click', () => reply(false, tr('Not now.')));
@@ -460,6 +509,33 @@
   input.maxLength = 4000;
   at.type = 'button';
   form.append(at, input, send);
+  // A picture that goes with the next message: pasted or dropped
+  let photo = null; // { bytes, w, h, src, draft }
+  const photoStrip = make('div', 'tg-strip');
+  const stripImg = make('img');
+  const stripX = make('button', 'ghost', '✕');
+  stripX.type = 'button';
+  photoStrip.hidden = true;
+  stripImg.alt = '';
+  photoStrip.append(stripImg, stripX);
+  function setPhoto(next) {
+    if (photo) URL.revokeObjectURL(photo.src);
+    photo = next;
+    photoStrip.hidden = !next;
+    if (next) stripImg.src = next.src; else stripImg.removeAttribute('src');
+  }
+  stripX.addEventListener('click', () => { setPhoto(null); input.focus(); });
+  async function attach(file) {
+    const d = draft;
+    try {
+      const s = await window.shrinkPhoto(file);
+      if (d === draft) { setPhoto({ bytes: s.bytes, w: s.w, h: s.h, src: URL.createObjectURL(s.blob) }); input.focus(); }
+    } catch { flash(tr('This file is not a photo that can be sent.')); }
+  }
+  const imageOf = (files) => [...(files || [])].find((f) => f.type.startsWith('image/'));
+  form.addEventListener('paste', (e) => { const f = imageOf(e.clipboardData?.files); if (f) { e.preventDefault(); attach(f); } });
+  el.addEventListener('dragover', (e) => { if (draft && e.dataTransfer?.types.includes('Files')) e.preventDefault(); });
+  el.addEventListener('drop', (e) => { if (!draft || !e.dataTransfer?.files.length) return; e.preventDefault(); e.stopPropagation(); attach(imageOf(e.dataTransfer.files) || e.dataTransfer.files[0]); });
   at.addEventListener('click', () => { if (!/@claude\b/i.test(input.value)) input.value = '@claude ' + input.value; input.focus(); });
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); } });
   form.addEventListener('submit', (e) => {
@@ -467,11 +543,13 @@
     const text = input.value.trim();
     const p = window.issuesPanel.project();
     const t = teamOf(p, window.teams.here()[p]);
-    if (!text || !t || busy) return;
+    const pic = photo;
+    if ((!text && !pic) || !t || busy) return;
     run(async () => {
-      const r = await api.counterChat(p, t.id, text);
+      const r = await api.counterChat(p, t.id, text, pic ? { photo: { bytes: pic.bytes, w: pic.w, h: pic.h } } : {});
       if (!r.ok) throw new Error(window.teams.problem(r));
       if (input.value.trim() === text) input.value = '';
+      if (photo === pic) setPhoto(null);
       drafts.delete(`${p} ${t.id}`);
       low = true;
       await hear();
@@ -555,7 +633,7 @@
     const field = [input, ruleInput].find((x) => x === document.activeElement);
     const typing = field && [field.selectionStart, field.selectionEnd];
     const d = team ? `${p} ${team.id}` : '';
-    if (d !== draft) { if (draft) drafts.set(draft, input.value); input.value = drafts.get(d) || ''; draft = d; low = true; }
+    if (d !== draft) { if (draft) drafts.set(draft, input.value); input.value = drafts.get(d) || ''; draft = d; low = true; setPhoto(null); }
     const parts = [];
     const note = (text) => parts.push(make('p', 'muted', text));
     if (!p) note(tr('Select a project to see who else works on it.'));
@@ -601,7 +679,7 @@
       send.title = tr('Send (Enter)');
       send.setAttribute('aria-label', send.title);
       send.disabled = busy;
-      parts.push(form);
+      parts.push(photoStrip, form);
       if (counter.answers) parts.push(make('small', 'muted tg-used', tr('Today your Claude answered {n} of at most {max} questions of others, {tokens} tokens.', { n: counter.answers, max: counter.max, tokens: num(counter.tokens) })));
     }
     el.replaceChildren(...parts);

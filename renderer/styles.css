@@ -873,3 +873,8 @@ button.tg-event:hover { background: transparent; color: var(--fg); }
 .tg-part { margin-top: 7px; font-size: 12.5px; font-weight: 600; }
 .tg-new .tg-part + details, .tg-new details + details { margin: 2px 0 0 20px; }
 .tg-new .tg-part + details summary, .tg-new details + details summary { font-weight: 400; }
+.tg-pic { display: block; max-width: 100%; margin: 4px 0; padding: 0; overflow: hidden; background: var(--side); border: 1px solid var(--line); border-radius: 8px; }
+.tg-pic img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.tg-strip { display: flex; align-items: flex-start; gap: 6px; }
+.tg-strip[hidden] { display: none; }
+.tg-strip img { max-height: 90px; max-width: 70%; border-radius: 8px; border: 1px solid var(--line); }

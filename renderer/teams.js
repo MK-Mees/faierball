@@ -31,6 +31,7 @@
       locked: tr('This team opens as soon as someone else in it has fAIerball open.'),
       gone: tr('That is no longer there.'),
       old: tr('The server does not know teams yet. Try again later.'),
+      nopictures: tr('The server does not know pictures in a team yet. Try again later.'),
       busy: tr('Too many attempts. Wait a moment.'),
     }[r.reason] || tr("Can't reach the server. Are you online?");
   }

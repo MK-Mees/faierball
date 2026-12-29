@@ -536,6 +536,18 @@ const answers = async (what, n) => {
     await keep('smoke-plan.png');
     await js(`document.querySelector('#friends').style.visibility = ''; ${planButton('▶ Start mijn deel')}.click()`);
     await until('which gives your part to Claude', async () => typedTo('gedeeld').includes('Maak het scherm') && !typedTo('gedeeld').includes('Maak de routes') && (await kimTalk()).some((x) => x.kind === 'event' && x.text === 'task' && x.title === 'Het scherm'));
+    // a picture: paste it, make an issue of it, and give it to your own Claude
+    await js(`(async () => { const c = document.createElement('canvas'); c.width = 300; c.height = 160; const x = c.getContext('2d'); x.fillStyle = '#e8a33d'; x.fillRect(40, 40, 200, 70); const blob = await new Promise((r) => c.toBlob(r)); const d = new DataTransfer(); d.items.add(new File([blob], 'a.png', { type: 'image/png' })); document.querySelector('.tg-ask textarea').dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })); })()`);
+    await until('a pasted picture waits to be sent', () => js(`!document.querySelector('.tg-strip').hidden`));
+    await chatType('Deze knop staat scheef');
+    await until('and is in the chat', async () => (await js(`document.querySelector('.tg-pic img')?.naturalWidth === 300 && document.querySelector('.tg-strip').hidden`)) && (await kimTalk()).some((x) => x.photo?.w === 300));
+    const kims = (await kimTalk()).find((x) => x.photo);
+    if ((await kim.do('teamPhoto', { id: kimsTeam, post: kims.id }))?.type !== 'image/webp') throw new Error('Kim can not open the picture');
+    await js(`[...document.querySelectorAll('.tg-say button')].find((b) => b.textContent === '▶ Aan Claude geven').click()`);
+    await until('your own Claude gets it as a file', () => { const f = /\x1b\[200~([^\x1b]+\.webp)\x1b\[201~/.exec(typedTo('gedeeld'))?.[1]; return f && fs.existsSync(f) && typedTo('gedeeld').includes('Deze knop staat scheef'); });
+    await js(`document.querySelector('#friends').style.visibility = 'hidden'; document.querySelector('.tg-talk').scrollTop = 1e6`);
+    await keep('smoke-picture.png');
+    await js(`document.querySelector('#friends').style.visibility = ''`);
     // in a narrow panel, with long names, everything stays in view
     await kim.do('teamStatus', { id: kimsTeam, projects: [{ repo: 'Team/gedeeld', branch: 'feature/een-hele-lange-branch-zonder-spaties-want-die-bestaan-ook', issue: 7, title: 'Een lange titel van een issue die nooit op een regel past', files: ['a.txt', 'app/Http/Controllers/Auth/EenHeleLangeBestandsnaamController.php'], claude: 'waiting' }] });
     await kim.do('teamSay', { id: kimsTeam, repo: 'Team/gedeeld', kind: 'chat', text: 'https://example.com/' + 'lang'.repeat(40) });

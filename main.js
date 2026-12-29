@@ -532,14 +532,28 @@ const saveSettings = () => fs.writeFile(SETTINGS_FILE(), JSON.stringify(settings
 const projectDir = (dir) => (dir && inside(dir) ? path.join(settings.root, path.relative(settings.root, dir).split(path.sep)[0]) : dir);
 ipcMain.handle('counter:info', (_e, dir) => ({ on: counterOn(dir), ...counter.info(dir) }));
 /** Something for everyone in the team. With "@claude" in it, the shared Claude answers. */
-ipcMain.handle('counter:chat', async (_e, dir, team, text) => {
+ipcMain.handle('counter:chat', async (_e, dir, team, text, { photo, pic } = {}) => {
   if (!inside(dir)) throw new Error(tr('Outside the project'));
   const repo = (await findRepos()).get(dir);
-  const r = await friends.actions.teamSay({ id: team, repo, kind: 'chat', text });
+  const r = await friends.actions.teamSay({ id: team, repo, kind: 'chat', text, photo, pic });
   const item = r.ok && /(^|[^\w@])@claude\b/i.test(text) && friends.actions.teamTalk({ repo }).find((x) => x.id === r.id);
   if (item) counter.group(dir, team, item);
   return r;
 });
+const pictures = () => path.join(app.getPath('userData'), 'pictures');
+/** A picture from the chat as a file, so your own Claude can look at it. Gone when the app closes. */
+ipcMain.handle('team:picture', async (_e, team, post) => {
+  if (!/^[0-9a-f-]{36}$/i.test(post)) return null;
+  const p = await friends.actions.teamPhoto({ id: team, post });
+  if (!p) return null;
+  await fs.mkdir(pictures(), { recursive: true, mode: 0o700 });
+  const file = path.join(pictures(), `${post}.${p.type.split('/')[1].replace('jpeg', 'jpg')}`);
+  await fs.writeFile(file, p.bytes, { mode: 0o600 });
+  return file;
+});
+const dropPictures = () => { try { fsSync.rmSync(pictures(), { recursive: true, force: true }); } catch {} };
+app.on('will-quit', dropPictures);
+app.whenReady().then(dropPictures); // after a crash
 /** Put an issue that Claude wrote in the chat on GitHub, in the name of who clicks. */
 ipcMain.handle('counter:issue', async (_e, dir, team, id) => {
   if (!inside(dir)) throw new Error(tr('Outside the project'));

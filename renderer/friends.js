@@ -123,6 +123,7 @@
   }
   const big = $('#fr-big');
   const small = () => { big.hidden = true; big.querySelector('img').removeAttribute('src'); if (!el.hidden) input.focus(); };
+  window.enlargePhoto = (src) => { big.querySelector('img').src = src; big.hidden = false; big.focus(); };
   big.addEventListener('click', small);
   big.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); small(); } });
   function dropPictures() { for (const img of pictures.values()) if (img.src) URL.revokeObjectURL(img.src); pictures.clear(); }
@@ -325,6 +326,7 @@
       if (blob.size <= 680e3) { bmp.close(); return { blob, bytes: new Uint8Array(await blob.arrayBuffer()), w: canvas.width, h: canvas.height }; }
     }
   }
+  window.shrinkPhoto = shrink;
   async function attach(file) {
     const id = openId;
     if (!file || !id || form.hidden) return;

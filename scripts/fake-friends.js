@@ -61,6 +61,8 @@ function fakeServer() {
       give(t, device, d.envelopes);
       return done(200, { version: t.version, generation: t.generation });
     }
+    if (what === 'photos' && method === 'POST') { const id = 'T'.padEnd(20, '0') + String(++s.n).padStart(6, '0'); (t.photos ||= {})[id] = d.body; return done(201, { id }); }
+    if (what === 'photos') { const body = t.photos?.[url.split('/').pop()]; return body ? done(200, { body }) : [404, {}]; }
     if (what === 'members' && method === 'POST') {
       const f = s.friendships.find((x) => x.id === d.friend && x.ok);
       if (own.role === 'member') return [403, {}];

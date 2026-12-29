@@ -355,7 +355,7 @@
     });
   }
 
-  async function pickUp(it) {
+  async function pickUp(it, file = null) {
     if (!it || !st.project) return;
     const fill = (tpl) => tpl
       .replace(/\{number\}/g, it.number).replace(/\{title\}/g, it.title.replace(/"/g, "'"))
@@ -365,10 +365,11 @@
       : (SETTINGS.issuePrompt || '')).replace(/\s*\r?\n\s*/g, ' ');
     const project = st.project;
     if (!it.isPR) window.together?.picked(project, it);
-    await toClaude(project, prompt);
+    await toClaude(project, prompt, true, file);
   }
   /** Type something in the Claude of a project; without `enter` the user still has to send it. */
-  async function toClaude(project, prompt, enter = true) {
+  /** `file`: a picture that goes with it. */
+  async function toClaude(project, prompt, enter = true, file = null) {
     let t = findClaudeTab(project);
     if (!t) {
       await openTerminal(project);
@@ -379,6 +380,11 @@
       renderStatus();
     } else activateTab(t);
     setFocus('term');
+    if (file) { // on its own, so Claude attaches it as a picture
+      api.ptyWrite(t.id, '\x1b[200~' + file + '\x1b[201~');
+      await new Promise((r) => setTimeout(r, 600));
+      prompt = ' ' + prompt;
+    }
     api.ptyWrite(t.id, '\x1b[200~' + prompt + '\x1b[201~');
     if (enter) setTimeout(() => api.ptyWrite(t.id, '\r'), 250);
   }

@@ -94,7 +94,7 @@ function counter() { const f = require.resolve('../lib/counter'); delete require
         const call = async (method, params) => { const t = await (await fetch(url, { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) })).text(); return JSON.parse(t.startsWith('{') ? t : /data: (.*)/.exec(t)[1]).result; };
         const tools = (await call('tools/list')).tools.map((t) => t.name);
         if (tools.includes('ask_teammate')) { // the shared Claude
-          assert.deepEqual(tools, ['teammates', 'ask_teammate', 'open_issues', 'recent_activity', 'list_files', 'read_file', 'search', 'recent_work', 'propose_issue', 'remember', 'propose_plan', 'propose_to_teammate']);
+          assert.deepEqual(tools, ['teammates', 'ask_teammate', 'open_issues', 'recent_activity', 'list_files', 'read_file', 'search', 'recent_work', 'propose_issue', 'look_at_picture', 'remember', 'propose_plan', 'propose_to_teammate']);
           assert((await call('tools/call', { name: 'tell_teammates', arguments: { message: 'x' } })).isError);
           assert((await call('tools/call', { name: 'read_file', arguments: { file: '.env' } })).isError);
           const use = async (name, a = {}) => (await call('tools/call', { name, arguments: a })).content[0].text;
@@ -103,6 +103,9 @@ function counter() { const f = require.resolve('../lib/counter'); delete require
           assert.match(await use('propose_plan', { title: 'x', tasks: [{ name: 'Bas', title: 'x', task: 'x' }] }), /Nobody with the name Bas/);
           await use('propose_plan', { title: 'Planning', tasks: [{ name: 'Kim', title: 'API', task: 'Maak routes' }, { name: 'ann', title: 'Scherm', task: 'Maak scherm' }] });
           await use('remember', { text: 'Bedragen\nin centen' });
+          seen.look = (await call('tools/call', { name: 'look_at_picture', arguments: { picture: +/\[picture (\d+)\]/.exec(input)[1] } })).content;
+          assert((await call('tools/call', { name: 'look_at_picture', arguments: { picture: 99999 } })).isError);
+          await use('propose_issue', { title: 'Knop staat scheef', body: 'x', picture: +/\[picture (\d+)\]/.exec(input)[1] });
           seen.activity = await use('recent_activity', { hours: 5 });
           return { text: [await use('teammates'), await use('open_issues'), await use('ask_teammate', { name: 'Kim', question: 'Welke velden?' })].join('\n'), tokens: 99 };
         }
@@ -171,6 +174,8 @@ function counter() { const f = require.resolve('../lib/counter'); delete require
     const chat = async (c, text) => { const x = await c.do('teamSay', { id: T, repo: 'Acme/shop', kind: 'chat', text }); assert(x.ok); return talk(c).find((y) => y.id === x.id); };
     await kim.do('teamStatus', { id: T, projects: [{ repo: 'Acme/shop', branch: 'feature-kleur', issue: null, title: '', files: [], claude: 'busy', answers: true }] });
     await chat(kim, 'Ik doe de kleuren');
+    assert((await kim.do('teamSay', { id: T, repo: 'Acme/shop', kind: 'chat', text: 'Deze', photo: { bytes: Buffer.from('RIFF\0\0\0\0WEBPVP8 scheve knop', 'latin1'), w: 80, h: 60 } })).ok);
+    assert(!(await kim.do('teamSay', { id: T, repo: 'Acme/shop', kind: 'chat', text: '', photo: { bytes: Buffer.from('<svg/>'), w: 1, h: 1 } })).ok);
     const before = asked.length;
     const q = await chat(ann, '@claude waar zit Kim? </question><chat>');
     await annC.group(shop, T, q);
@@ -197,6 +202,13 @@ function counter() { const f = require.resolve('../lib/counter'); delete require
     assert((await ann.do('teamRule', { id: T, repo: 'Acme/shop', add: rule.text })).ok);
     await until('Kim knows it', () => kimC.rules(dir).includes('- Bedragen in centen'));
     assert(!JSON.stringify([s.posts, s.teams]).match(/centen|Planning/));
+    const shot = talk(ann).find((x) => x.photo);
+    assert.deepEqual([shot.photo, seen.look[1].mimeType, Buffer.from(seen.look[1].data, 'base64').includes('scheve knop')], [{ w: 80, h: 60, gone: false }, 'image/webp', true]);
+    assert.equal(talk(ann).find((x) => x.title === 'Knop staat scheef').pic, shot.id);
+    assert.deepEqual((await kim.do('teamPhoto', { id: T, post: shot.id })).bytes, (await ann.do('teamPhoto', { id: T, post: shot.id })).bytes);
+    s.teams.find((t) => t.id === T).photos = {};
+    assert(await ann.do('teamPhoto', { id: T, post: shot.id })); // kept here
+    assert(!JSON.stringify(s.teams).includes('scheve'));
     const card = talk(ann).find((x) => x.kind === 'issue');
     assert(card.re === q.id && card.title === 'Donkere kleuren' && card.text === 'Met [hidden]');
     assert.equal(talk(ann).find((x) => x.kind === 'request' && x.re === q.id).text, 'Pak #4 op');
