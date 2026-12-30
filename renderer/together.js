@@ -1,11 +1,12 @@
 /* global $, tr, api, flash, setFocus, tabsOf, isClaude, restartClaude, projStatus, fadeIn */
-// The Together tab: who else is working on this project, on what, and in which files, and the chat of the team, in which @claude
-// calls the shared Claude (lib/counter.js). Tells the team the same about you.
+// The Together tab: a line per person with what they do now, and the chat of the team, with cards in between when someone
+// picks up, opens or merges something. In it @claude calls the shared Claude (lib/counter.js). Tells the team the same about you.
 (() => {
   const el = $('#together');
   const cnt = $('#cnt-together');
   const LOOK = 10000; // how often we look at what changed here
   const mine = new Map(); // project -> { branch, files } on this computer
+  const doing = new Map(); // project -> what you do there, as the others see it
   const warned = new Set();
   let shown = '';
   let looking = false;
@@ -85,6 +86,18 @@
   }
   api.onTeamPull((p, { what, number, repo }) => { const own = window.teams.here()[p]; if (own && (!repo || same(repo, own))) event(p, what, number); });
 
+  const pulls = new Map(); // project -> { at, list }: opened and merged on GitHub, also outside fAIerball
+  /** Look there now and then, only while you look at the chat. */
+  async function github() {
+    const p = window.issuesPanel?.project();
+    if (!p || window.issuesPanel.kind() !== 'together' || !teamsOf(window.teams.here()[p]).length || Date.now() - (pulls.get(p)?.at || 0) < 60e3) return;
+    const had = pulls.get(p)?.list || [];
+    pulls.set(p, { at: Date.now(), list: had });
+    const list = await api.teamPulls(p).catch(() => null); // no internet: keep what we had
+    if (list) pulls.set(p, { at: Date.now(), list });
+    render();
+  }
+
   async function look() {
     if (looking) { again = true; return; }
     looking = true;
@@ -103,7 +116,10 @@
         began(p, projStatus(p) === 'busy' ? it?.number || 0 : it ? null : 0, it?.title);
         work.set(p, { repo, branch: g.branch, files: g.files, claude: projStatus(p), issue: it?.number || null, title: it?.title || '' });
       }
-      for (const t of teams) await api.friends('teamStatus', { id: t.id, projects: [...work].filter(([, w]) => !quiet(t.id) && t.projects.some((r) => same(r, w.repo))).map(([, w]) => ({ ...w, watch: true, answers: counterTeams.includes(t.id) })) });
+      doing.clear();
+      for (const [p, w] of work) doing.set(p, w);
+      github();
+      for (const t of teams) await api.friends('teamStatus', { id: t.id, projects: [...work].filter(([, w]) => !quiet(t.id) && t.projects.some((r) => same(r, w.repo))).map(([, w]) => ({ ...w, answers: counterTeams.includes(t.id) })) });
       warn();
       render();
     } catch {} finally { looking = false; }
@@ -146,44 +162,70 @@
   }
 
   // ---------- The tab ----------
-  const CLAUDE = { busy: '🔥 {t}', waiting: '✋ {t}', done: '✓ {t}', failed: '⚠ {t}', live: '● {t}' };
   const SAYS = { busy: 'Claude is busy', waiting: 'Claude is waiting for an answer', done: 'Claude is done', failed: 'Claude stopped because of an error', live: 'Claude is open' };
   const opened = new Set(); // whose files you unfolded
-  function card(p, w) {
+  /** What someone does now, behind their name. */
+  function doingText(w, me) {
+    if (!w) return me ? tr('are not working here now') : tr('is not working here now');
+    const title = w.issue ? w.title || window.issuesPanel.titleOf(w.issue) : '';
+    const what = w.issue ? `#${w.issue}${title ? ' ' + title : ''}` : '';
+    if (w.claude === 'busy') return what ? tr(me ? 'are working on {what}…' : 'is working on {what}…', { what }) : tr(me ? 'are busy…' : 'is busy…');
+    const says = w.claude === 'waiting' ? tr(me ? "are answering Claude's questions…" : "is answering Claude's questions…") : w.claude ? tr(SAYS[w.claude]) : tr(me ? 'are looking around' : 'is looking around');
+    return (w.claude === 'waiting' ? '' : w.claude ? '· ' : '') + says + (what ? ' · ' + what : '');
+  }
+  /** One line per person; unfold it for the branch and the files. `w`: what they do, if anything. */
+  function person(p, m, w, own) {
     const c = make('div', 'tg-card');
-    const top = make('div', 'tg-top');
-    top.append(make('span', 'avatar online', window.teams.icon(w.icon)), make('b', '', w.me ? tr('You, on another computer') : w.username));
-    if (w.claude) top.append(make('span', 'tg-claude ' + w.claude, CLAUDE[w.claude].replace('{t}', tr(SAYS[w.claude]))));
-    c.append(top);
-    const eye = window.watching.button(teamOf(p, w.repo), w);
+    const top = make('span', 'tg-line');
+    const text = make('span', 'tg-status');
+    text.append(make('b', '', !m.me ? m.username : own ? tr('You') : tr('You, on another computer')), ' ', make('span', 'tg-claude ' + (w?.claude || ''), doingText(w, m.me && own)));
+    text.title = text.textContent;
+    top.append(make('span', 'avatar' + (w ? ' online' : ''), window.teams.icon(m.icon)), text);
+    if (!w) { c.classList.add('idle'); c.append(top); return c; }
+    const both = m.me ? [] : clash(p, w);
+    const d = make('details');
+    const s = make('summary');
+    const key = `who ${m.id} ${own ? '' : w.branch}`;
+    d.open = opened.has(key);
+    d.addEventListener('toggle', () => opened[d.open ? 'add' : 'delete'](key));
+    s.append(top);
+    d.append(s);
+    c.append(d);
     const what = make('div', 'tg-what');
     if (w.issue) {
-      const title = w.title || window.issuesPanel.titleOf(w.issue);
-      const b = make('button', 'tg-issue', `#${w.issue}${title ? ' ' + title : ''}`);
+      const b = make('button', 'tg-issue', tr('Open #{number}', { number: w.issue }));
       b.type = 'button';
       b.addEventListener('click', () => window.issuesPanel.open(w.issue));
       what.append(b);
     }
-    c.append(what);
     what.append(make('span', 'tg-branch', '⎇ ' + (w.branch || '?')));
     what.lastChild.title = w.branch;
-    if (eye) c.append(eye);
-    const both = w.me ? [] : clash(p, w);
-    if (both.length) c.append(make('div', 'tg-warn', '⚠ ' + (both.length === 1 ? tr('You are both working in this file. Agree on who does what.') : tr('You are both working in {n} files. Agree on who does what.', { n: both.length }))));
-    if (w.files.length) {
-      const d = make('details');
-      d.open = opened.has(w.username) || both.length > 0;
-      d.addEventListener('toggle', () => opened[d.open ? 'add' : 'delete'](w.username));
-      d.append(make('summary', '', w.files.length === 1 ? tr('{n} changed file', { n: 1 }) : tr('{n} changed files', { n: w.files.length })));
-      for (const f of [...both, ...w.files.filter((x) => !both.includes(x))]) {
-        const r = make('div', 'tg-file' + (both.includes(f) ? ' both' : ''), f.split('/').pop());
-        r.append(make('small', '', f.split('/').slice(0, -1).join('/')));
-        r.title = f;
-        d.append(r);
-      }
-      c.append(d);
+    d.append(what);
+    if (own && quiet(teamOf(p, w.repo).id)) d.append(make('small', 'muted', tr('The others do not see this: that is off for this team.')));
+    if (both.length) c.append(make('div', 'tg-warn', '⚠ ' + (both.length === 1 ? tr('You are both working in this file. Agree on who does what.') : tr('You are both working in {n} files. Agree on who does what.', { n: both.length })) + ' ' + both.slice(0, 3).map((f) => f.split('/').pop()).join(', ') + (both.length > 3 ? ' …' : '')));
+    if (w.files.length) d.append(make('small', 'muted', w.files.length === 1 ? tr('{n} changed file', { n: 1 }) : tr('{n} changed files', { n: w.files.length })));
+    for (const f of [...both, ...w.files.filter((x) => !both.includes(x))]) {
+      const r = make('div', 'tg-file' + (both.includes(f) ? ' both' : ''), f.split('/').pop());
+      r.append(make('small', '', f.split('/').slice(0, -1).join('/')));
+      r.title = f;
+      d.append(r);
     }
     return c;
+  }
+  /** Everyone in the team: who is busy first, you last. */
+  function people(p, repo, t) {
+    const box = make('div', 'tg-now');
+    const now = t.work.filter((w) => same(w.repo, repo));
+    const rows = [];
+    for (const m of t.members.filter((x) => x.joined || x.me)) {
+      const its = now.filter((w) => w.member === m.id);
+      if (m.me) rows.push([3, person(p, m, doing.get(p), true)]);
+      its.forEach((w) => rows.push([m.me ? 4 : 1, person(p, m, w, false)]));
+      if (!m.me && !its.length) rows.push([2, person(p, m, null, false)]);
+    }
+    box.append(...rows.sort((a, b) => a[0] - b[0]).map((x) => x[1]));
+    if (!t.members.some((m) => !m.me && m.joined)) box.append(make('small', 'muted', tr('You are the only one here. Invite someone with ⚙.')));
+    return box;
   }
 
   async function run(f) {
@@ -205,6 +247,11 @@
   const teamOf = (p, repo) => { const list = teamsOf(repo); return list.find((t) => t.id === chosen.get(p)) || list[0]; };
   const num = (n) => n.toLocaleString(document.documentElement.lang);
   const time = (at) => { const d = new Date(at); const today = d.toDateString() === new Date().toDateString(); return d.toLocaleString(document.documentElement.lang, { ...(!today && { day: 'numeric', month: 'short' }), hour: '2-digit', minute: '2-digit' }); };
+  const clock = (at) => new Date(at).toLocaleTimeString(document.documentElement.lang, { hour: '2-digit', minute: '2-digit' });
+  function dayOf(at) {
+    const ago = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 86400e3);
+    return ago < 1 ? tr('Today') : ago === 1 ? tr('Yesterday') : new Date(at).toLocaleDateString(document.documentElement.lang, { weekday: 'long', day: 'numeric', month: 'long' });
+  }
   const nameOf = (x) => (x.claude ? (x.me ? tr('Your Claude') : tr("{name}'s Claude", { name: x.username })) : x.me ? tr('You') : x.username);
   const memberOf = (t, id) => t.members.find((m) => m.id === id);
   const answerTo = (x) => talk.find((y) => y.re === x.id && y.kind === 'answer');
@@ -239,7 +286,7 @@
   function shared(p, t, q, a) {
     const b = make('div', 'tg-say claude');
     const top = make('div', 'tg-by');
-    top.append(make('b', '', '✨ Claude'), make('small', '', a ? `${time(a.at)}${a.tokens ? ` · ${num(a.tokens)} tokens` : ''}` : tr('is thinking…')));
+    top.append(make('span', '', '✨'), make('b', '', 'Claude'), make('small', '', a ? `${clock(a.at)}${a.tokens ? ` · ${num(a.tokens)} tokens` : ''}` : tr('is thinking…')));
     b.append(top);
     if (a) b.append(rich(a.text));
     const its = talk.filter((x) => q && x.re === q.id);
@@ -252,9 +299,20 @@
     }
     return b;
   }
-  const EVENTS = { start: '🔥 {name} started on {what}', pr: '🔀 {name} opened {what}', merged: '🎉 {name} merged {what}', task: '🚀 {name} started on: {what}' };
-  function eventLine(x) {
-    const b = make(x.number ? 'button' : 'div', 'tg-event', tr(EVENTS[x.text], { name: nameOf(x), what: [x.number && '#' + x.number, x.title].filter(Boolean).join(' ') }) + ' · ' + time(x.at));
+  // What happened, said of someone else, and of you
+  const EVENTS = {
+    start: ['🔥', '{name} picked up {what}', 'You picked up {what}'], pr: ['🔀', '{name} opened {what}', 'You opened {what}'],
+    merged: ['🎉', '{name} merged {what}', 'You merged {what}'], task: ['🚀', '{name} started on: {what}', 'You started on: {what}'],
+    landed: ['🎉', '{what} by {name} was merged', 'Your {what} was merged'], // seen on GitHub, which doesn't tell who pressed the button
+  };
+  /** A card in the chat; a click opens the issue or pull request here. */
+  function eventCard(x) {
+    const [icon, theirs, yours] = EVENTS[x.text];
+    const b = make(x.number ? 'button' : 'div', 'tg-event ' + x.text);
+    const line = make('span', 'tg-happened');
+    const [before, after] = tr(x.me ? yours : theirs, { name: x.username, what: '\n' }).split('\n');
+    line.append(before, make('span', x.number ? 'tg-link' : '', [x.number && (x.text === 'pr' ? 'PR #' : '#') + x.number, x.title].filter(Boolean).join(' ')), after);
+    b.append(make('span', '', icon), line, make('small', '', clock(x.at)));
     if (x.number) { b.type = 'button'; b.addEventListener('click', () => window.issuesPanel.open(x.number)); }
     return b;
   }
@@ -449,7 +507,7 @@
     const b = make('div', 'tg-say' + (x.me ? ' own' : ''));
     const top = make('div', 'tg-by');
     const to = x.to && memberOf(t, x.to);
-    top.append(make('span', '', x.claude ? '✳' : window.teams.icon(m?.icon)), make('b', '', nameOf(x) + (to ? ' → ' + (to.me ? tr('you') : to.username) : '')), make('small', '', ({ tell: '📣 ', request: '💡 ', reply: '↩ ' }[x.kind] || '') + time(x.at)));
+    top.append(make('span', '', x.claude ? '✳' : window.teams.icon(m?.icon)), make('b', '', nameOf(x) + (to ? ' → ' + (to.me ? tr('you') : to.username) : '')), make('small', '', ({ tell: '📣 ', request: '💡 ', reply: '↩ ' }[x.kind] || '') + clock(x.at)));
     b.append(top);
     if (x.photo) b.append(picture(t, x));
     if (x.text) b.append(x.claude ? rich(x.text) : plain(t, x.text));
@@ -476,19 +534,28 @@
     const box = make('div', 'tg-talk');
     const list = talk.filter((x) => x.team === t.id);
     const byId = new Map(list.map((x) => [x.id, x]));
-    const parts = [];
+    const parts = []; // [when, element]
+    const add = (x, e) => parts.push([x.at, e]);
+    const known = new Set(list.filter((x) => x.kind === 'event' && x.number).map((x) => `${x.text} ${x.number}`));
+    for (const x of pulls.get(p)?.list || []) if (!known.has(`${x.what} ${x.number}`)) add(x, eventCard({ ...x, text: x.what === 'merged' ? 'landed' : x.what }));
     for (const x of list) {
       const q = byId.get(x.re);
-      if (x.kind === 'event') { if (Object.hasOwn(EVENTS, x.text)) parts.push(eventLine(x)); continue; }
+      if (x.kind === 'event') { if (Object.hasOwn(EVENTS, x.text)) add(x, eventCard(x)); continue; }
       if (['taking', 'issue', 'made', 'rule', 'plan', 'agree'].includes(x.kind) || q?.kind === 'issue' || (q && q.kind === 'ask') || (x.kind === 'ask' && q)) continue; // shown with what it belongs to
-      if (x.kind === 'answer') { if (!x.to) parts.push(shared(p, t, q, x)); continue; }
-      parts.push(said(p, repo, t, x));
+      if (x.kind === 'answer') { if (!x.to) add(x, shared(p, t, q, x)); continue; }
+      add(x, said(p, repo, t, x));
     }
-    for (const q of list) if (q.kind === 'chat' && taken(q) && !answerTo(q)) parts.push(shared(p, t, q));
-    const shownNow = parts.slice(-80);
+    parts.sort((a, b) => a[0] - b[0]);
+    const shownNow = [];
+    let day = '';
+    for (const [at, e] of parts.slice(-80)) {
+      if (dayOf(at) !== day) { day = dayOf(at); shownNow.push(make('div', 'tg-day', day)); }
+      shownNow.push(e);
+    }
+    for (const q of list) if (q.kind === 'chat' && taken(q) && !answerTo(q)) shownNow.push(shared(p, t, q));
     if (!shownNow.length) {
       const hello = make('div', 'tg-hello');
-      hello.append(make('b', '', tr('Talk about this project here')), make('span', '', tr('Everyone in {team} reads along. Call Claude with @claude: he sees who works on what, and can ask everyone\'s Claude.', { team: t.name })));
+      hello.append(make('b', '', tr('Here you see what happens in this project')), make('span', '', tr('Who picks something up, opens a pull request or merges one. You can also type something for {team}. Call Claude with @claude: he sees who works on what, and can ask everyone\'s Claude.', { team: t.name })));
       for (const text of [tr('@claude who is on which branch now?'), tr('@claude what did I miss today?'), tr('@claude divide this over us: ')]) {
         const b = make('button', 'ghost', text);
         b.type = 'button';
@@ -623,17 +690,14 @@
     cnt.textContent = news ? `💬 ${news}` : all.length || '';
     cnt.classList.toggle('warn', news > 0 || all.some((w) => !w.me && clash(p, w).length));
     if (!open) return;
-    const now = team ? team.work.filter((w) => same(w.repo, repo)) : [];
     const old = counter.on && about === p ? tabsOf(p).filter((t) => isClaude(t) && !t.dead && !t.lazy && !counter.tabs.includes(t.id)) : [];
     const waits = talk.some((x) => taken(x) && !answerTo(x)); // so that "thinking" ends, also when no answer comes
-    const key = JSON.stringify([window.watching.key(), p, repo, team, now, mine.get(p), busy, document.documentElement.lang, window.teams.all().map((t) => [t.id, t.name]), window.teams.friends().map((x) => x.id), window.teams.on(), about === p && [talk, counter], old.length, waits, new Date().toDateString()]);
+    const key = JSON.stringify([p, repo, team, doing.get(p), pulls.get(p)?.list, mine.get(p), busy, document.documentElement.lang, window.teams.all().map((t) => [t.id, t.name]), window.teams.friends().map((x) => x.id), window.teams.on(), about === p && [talk, counter], old.length, waits, new Date().toDateString()]);
     if ((key === shown || el.contains(document.activeElement?.closest?.('select'))) && !force) return;
     shown = key;
     const box = el.querySelector('.tg-talk');
     if (box) low = low || box.scrollHeight - box.scrollTop - box.clientHeight < 40;
     const was = box?.scrollTop || 0;
-    const feed = el.querySelector('.w-feed');
-    const at2 = feed && [feed.scrollTop, feed.scrollHeight - feed.scrollTop - feed.clientHeight < 60];
     const field = [input, ruleInput].find((x) => x === document.activeElement);
     const typing = field && [field.selectionStart, field.selectionEnd];
     const d = team ? `${p} ${team.id}` : '';
@@ -663,12 +727,8 @@
       gear.setAttribute('aria-label', gear.title);
       gear.addEventListener('click', () => window.teams.open(team.id));
       head.append(gear);
-      const people = make('div', 'tg-now');
-      if (now.length) people.append(...now.map((w) => card(p, w)));
-      else people.append(make('small', 'muted', team.members.some((m) => !m.me && m.joined) ? tr('Nobody else is working on this now.') : tr('You are the only one here. Invite someone with ⚙.')));
-      const live = window.watching.parts(repo);
-      if (live) parts.push(...live); else parts.push(head, people, rules(team, repo), chat(p, repo, team));
-      if (old.length && !live) {
+      parts.push(head, people(p, repo, team), rules(team, repo), chat(p, repo, team));
+      if (old.length) {
         const line = make('div', 'tg-person');
         const b = make('button', 'primary', tr('Restart'));
         b.type = 'button';
@@ -684,12 +744,10 @@
       send.title = tr('Send (Enter)');
       send.setAttribute('aria-label', send.title);
       send.disabled = busy;
-      if (!live) parts.push(photoStrip, form);
-      if (counter.answers && !live) parts.push(make('small', 'muted tg-used', tr('Today your Claude answered {n} of at most {max} questions of others, {tokens} tokens.', { n: counter.answers, max: counter.max, tokens: num(counter.tokens) })));
+      parts.push(photoStrip, form);
+      if (counter.answers) parts.push(make('small', 'muted tg-used', tr('Today your Claude answered {n} of at most {max} questions of others, {tokens} tokens.', { n: counter.answers, max: counter.max, tokens: num(counter.tokens) })));
     }
     el.replaceChildren(...parts);
-    const again2 = el.querySelector('.w-feed');
-    if (again2) again2.scrollTop = !at2 || at2[1] ? again2.scrollHeight : at2[0];
     const next = el.querySelector('.tg-talk');
     if (next) {
       next.scrollTop = low ? next.scrollHeight : was;
@@ -707,7 +765,7 @@
     picked, render: () => { render(true); fadeIn(el, 'none'); look(); hear(); }, focus: () => (el.contains(input) ? input : el).focus(),
     /** Who works on this issue? */
     who: (repo, number) => [...new Set(others(repo).filter((w) => w.issue === number && !w.me).map((w) => `${sign(w)} ${w.username} ⎇ ${w.branch || '?'}`))],
-    redraw: () => render(), bar, unread, event, open: (p) => open(p), teamPrefs, setTeamPrefs, texts: () => [TELL(), CONSULT()],
+    bar, unread, event, open: (p) => open(p), teamPrefs, setTeamPrefs, texts: () => [TELL(), CONSULT()],
   };
   api.onCounterNote((text, repo) => {
     const p = window.issuesPanel?.project();

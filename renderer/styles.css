@@ -790,12 +790,8 @@ button.fr-row:hover { background: var(--hover); }
 #together > p { margin: 10px 4px; line-height: 1.5; text-align: center; }
 #together .row-input select { flex: 1; min-width: 0; padding: 6px 8px; font: inherit; color: var(--fg); background: var(--side); border: 1px solid var(--line); border-radius: 5px; }
 .cnt.warn { background: var(--accent); color: var(--on-accent); }
-.tg-top { display: flex; align-items: center; gap: 8px; }
-.tg-top b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.tg-claude { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
 .tg-issue:hover { text-decoration: underline; background: transparent; }
 .tg-warn { padding: 6px 8px; font-size: 12px; line-height: 1.4; border: 1px solid var(--accent); border-radius: 6px; }
-.tg-card summary { cursor: pointer; font-size: 12px; color: var(--muted); }
 .tg-file { padding: 2px 0 0 14px; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tg-file small { margin-left: 7px; color: var(--muted); }
 .tg-file.both { color: var(--accent); font-weight: 600; }
@@ -820,16 +816,11 @@ button.it-row:hover { background: var(--hover); }
 .tg-head :is(b, select) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; }
 .tg-head select { padding: 4px 6px; font: inherit; color: var(--fg); background: var(--side); border: 1px solid var(--line); border-radius: 5px; }
 .tg-head button { padding: 2px 8px; border: 0; font-size: 15px; }
-.tg-now { display: flex; flex-direction: column; gap: 6px; max-height: 34%; overflow: auto; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
-.tg-card { display: flex; flex-direction: column; gap: 4px; flex-shrink: 0; padding: 7px 10px; background: var(--side); border: 1px solid var(--line); border-radius: 8px; }
 .tg-what { display: flex; align-items: baseline; gap: 10px; min-width: 0; padding-left: 2px; }
 .tg-issue { flex: 0 1 auto; min-width: 0; padding: 0; background: transparent; border: 0; color: var(--blue); text-align: left; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tg-branch { flex: 0 1 auto; min-width: 0; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text; }
 #together > .tg-talk { flex: 1 1 0; min-height: 120px; display: flex; flex-direction: column; gap: 8px; overflow: auto; padding: 2px 2px 4px; }
 .tg-talk > :first-child { margin-top: auto; } /* a short chat stays near what you type */
-.tg-say { flex-shrink: 0; align-self: flex-start; max-width: 90%; padding: 7px 11px 8px; background: var(--side); border: 1px solid var(--line); border-radius: 10px 10px 10px 3px; }
-.tg-say.own { align-self: flex-end; border-radius: 10px 10px 3px 10px; background: color-mix(in srgb, var(--blue) 14%, var(--panel)); }
-.tg-say.claude { align-self: stretch; max-width: none; border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); background: color-mix(in srgb, var(--accent) 7%, var(--panel)); border-radius: 10px; }
 .tg-say.claude > button { margin-top: 6px; padding: 2px 10px; font-size: 12px; }
 .tg-by { display: flex; align-items: baseline; gap: 6px; font-size: 12px; }
 .tg-by small, .tg-consult small { color: var(--muted); font-size: 11px; }
@@ -856,13 +847,8 @@ button.it-row:hover { background: var(--hover); }
 .cook-news[hidden] { display: none; }
 /* In a narrow panel things go to the next line instead of out of sight */
 #issues { max-width: 60vw; }
-.iss-kinds, .tg-top, .tg-what { flex-wrap: wrap; }
-.tg-top b { flex: 1 1 70px; }
-.tg-top { row-gap: 2px; }
+.iss-kinds, .tg-what { flex-wrap: wrap; }
 .tg-what { gap: 2px 10px; }
-.tg-now { max-height: 42%; }
-.tg-event { flex-shrink: 0; align-self: center; max-width: 100%; padding: 1px 8px; background: transparent; border: 0; color: var(--muted); font-size: 11.5px; text-align: center; overflow-wrap: anywhere; }
-button.tg-event:hover { background: transparent; color: var(--fg); }
 .tg-rules { font-size: 12.5px; max-height: 30%; overflow: auto; }
 .tg-rules summary { cursor: pointer; color: var(--muted); }
 .tg-rule { display: flex; align-items: flex-start; gap: 6px; padding: 4px 0 0 14px; line-height: 1.45; }
@@ -879,32 +865,31 @@ button.tg-event:hover { background: transparent; color: var(--fg); }
 .tg-strip[hidden] { display: none; }
 .tg-strip img { max-height: 90px; max-width: 70%; border-radius: 8px; border: 1px solid var(--line); }
 
-/* ---------- Watching along ---------- */
-#watch-bar { border-bottom: 1px solid var(--accent); }
-.watch-line { display: flex; align-items: center; gap: 8px; padding: 6px 12px; font-size: 13px; }
-.watch-line.on { background: color-mix(in srgb, var(--accent) 18%, transparent); }
-.watch-text { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.4; }
-.watch-text small { display: block; color: var(--muted); font-size: 11.5px; }
-.watch-line button { flex-shrink: 0; padding: 4px 12px; }
-.tg-watch { align-self: flex-start; margin-top: 4px; padding: 2px 8px; font-size: 12px; white-space: normal; text-align: left; }
-.watch-top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
-.watch-top span { flex: 1; min-width: 60px; font-size: 12px; }
-.w-live { color: var(--green); }
-.w-live::before { content: "● "; }
-.w-feed { flex: 1; min-height: 0; overflow: auto; outline: none; display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; line-height: 1.45; user-select: text; }
-.w-row { flex-shrink: 0; min-width: 0; overflow-wrap: anywhere; }
-.w-text { white-space: pre-wrap; }
-.w-you { padding: 6px 9px; background: var(--hover); border-radius: 8px; }
-.w-ask, .w-wait { color: var(--accent); }
-.w-done, .w-gap { color: var(--muted); font-size: 11.5px; }
-.w-failed, .w-row.bad .w-mark { color: var(--red, #f7768e); }
-.w-agent { display: block; color: var(--muted); }
-.w-top { display: flex; gap: 6px; align-items: baseline; font: 12px/1.5 "Cascadia Mono", Consolas, Menlo, monospace; }
-.w-icon, .w-mark { flex-shrink: 0; color: var(--muted); }
-.w-row.ok .w-mark { color: var(--green); }
-.w-what { flex: 1; min-width: 0; white-space: pre-wrap; max-height: 9em; overflow: auto; }
-.w-row > small { padding-left: 18px; }
-.w-diff { margin-top: 3px; font: 11.5px/1.5 "Cascadia Mono", Consolas, Menlo, monospace; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; white-space: pre-wrap; }
-.w-diff div { padding: 0 7px; min-height: 1.5em; }
-.w-diff .add { background: color-mix(in srgb, var(--green) 16%, transparent); }
-.w-diff .del { background: color-mix(in srgb, #f7768e 16%, transparent); }
+/* ---------- Together: who does what now, and the chat ---------- */
+.tg-now { display: flex; flex-direction: column; gap: 1px; max-height: 42%; overflow: auto; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.tg-card { flex-shrink: 0; padding: 3px 0; }
+.tg-card summary { list-style: none; cursor: pointer; border-radius: 6px; }
+.tg-card summary::-webkit-details-marker { display: none; }
+.tg-card summary:hover { background: var(--hover); }
+.tg-card details > :not(summary), .tg-card > .tg-warn { margin-left: 34px; }
+.tg-card details > small { display: block; margin-top: 3px; font-size: 12px; }
+.tg-card .tg-file { padding-left: 0; }
+.tg-card > .tg-warn { margin-top: 3px; }
+.tg-card.idle { opacity: .6; }
+.tg-line { display: flex; align-items: center; gap: 9px; min-height: 28px; }
+.tg-line .avatar { flex-shrink: 0; width: 25px; height: 25px; font-size: 13px; }
+.tg-status { flex: 1; min-width: 0; line-height: 1.4; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.tg-claude { font-size: 12.5px; color: var(--muted); }
+.tg-claude.busy { color: var(--fg-soft); }
+.tg-claude.waiting { color: var(--accent); }
+.tg-day { flex-shrink: 0; padding: 6px 0 0; text-align: center; font-size: 11px; font-weight: 600; color: var(--muted); }
+.tg-day::first-letter { text-transform: uppercase; }
+.tg-event { flex-shrink: 0; display: flex; align-items: baseline; gap: 8px; width: 100%; padding: 7px 10px; background: transparent; border: 1px solid var(--line); border-radius: 8px; color: var(--fg-soft); font-size: 12.5px; line-height: 1.4; text-align: left; white-space: normal; }
+.tg-event small { flex-shrink: 0; color: var(--muted); font-size: 11px; }
+.tg-happened { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.tg-link { color: var(--blue); }
+button.tg-event:hover { background: var(--hover); }
+button.tg-event:hover .tg-link { text-decoration: underline; }
+.tg-say { flex-shrink: 0; align-self: flex-start; max-width: 90%; padding: 7px 11px 8px; background: var(--side); border: 1px solid var(--line); border-radius: 10px 10px 10px 3px; }
+.tg-say.own { align-self: flex-end; border-radius: 10px 10px 3px 10px; background: color-mix(in srgb, var(--blue) 14%, var(--panel)); }
+.tg-say.claude { align-self: stretch; max-width: none; border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); background: color-mix(in srgb, var(--accent) 7%, var(--panel)); border-radius: 10px; }

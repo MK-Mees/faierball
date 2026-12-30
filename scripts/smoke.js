@@ -145,8 +145,12 @@ cp.execFile = (file, args, ...rest) => (file === 'gh' && args.join() === 'auth,t
   : file === 'git' && args.includes('get-url') && args[1].endsWith('gedeeld') ? rest.at(-1)(null, 'https://github.com/Team/gedeeld.git', '') : real.execFile(file, args, ...rest));
 const repo = (owner, name, more) => ({ full_name: owner + '/' + name, name, owner: { login: owner }, description: 'Over ' + name, private: true, pushed_at: '', ...more });
 const issue = { number: 7, title: 'Inloggen', state: 'open', user: { login: 'kim' }, comments: 0, labels: [], assignees: [], created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z', html_url: 'https://github.com/Team/gedeeld/issues/7' };
+const ago = (h) => new Date(Date.now() - h * 3600e3).toISOString();
+const pull = (number, title, login, merged) => ({ number, title, user: { login }, state: merged ? 'closed' : 'open', head: { ref: 'x' }, created_at: ago(30), updated_at: ago(2), merged_at: merged });
 const given = [];
-globalThis.fetch = async (url, o) => (String(url).includes('/repos/Team/gedeeld/issues?') ? Response.json([issue])
+globalThis.fetch = async (url, o) => (String(url).includes('/repos/Team/gedeeld/pulls?') ? Response.json([pull(29, 'Snellere start', 'kim', ago(26)), pull(30, 'Scherm', 'mees', null)])
+  : String(url) === 'https://api.github.com/user' ? Response.json({ login: 'mees' })
+  : String(url).includes('/repos/Team/gedeeld/issues?') ? Response.json([issue])
   : String(url).endsWith('/repos/Team/gedeeld/issues') && o.method === 'POST' ? (issue.number === 7 ? Response.json({ number: 21, title: JSON.parse(o.body).title, html_url: 'https://github.com/Team/gedeeld/issues/21' }, { status: 201 }) : null)
   : String(url).includes('/repos/Team/gedeeld/collaborators/') ? (o.method === 'PUT' ? (given.push(url), new Response(null, { status: 204 })) : new Response(given.length ? null : '{}', { status: given.length ? 204 : 404 }))
   : String(url).startsWith('https://api.github.com/user/repos') ? Response.json([repo('Team', 'gedeeld'), repo('Mees', 'hobby', { private: false }), repo('Team', 'weg', { archived: true }), repo('Team', 'bestaatniet')]) : real.fetch(url, o));
@@ -413,7 +417,7 @@ const answers = async (what, n) => {
     await js(`document.dispatchEvent(new Event('ctxchange'))`);
     await until('the panel follows', () => js(`issuesPanel.project()?.endsWith('gedeeld')`));
     await js(`document.querySelector('[data-kind=together]').click()`);
-    await until('nobody else is working on it', () => js(`document.querySelector('#together').textContent.includes('niemand anders')`));
+    await until('nobody else is working on it', () => js(`document.querySelector('#together').textContent.includes('Kim is hier nu niet bezig')`));
     fs.appendFileSync(path.join(root, 'gedeeld', 'a.txt'), 'mine\n');
     await js(`openTerminal(issuesPanel.project())`);
     await until('Claude is open there', () => js(`tabs.some((t) => t.project.endsWith('gedeeld') && t.status === 'busy')`));
@@ -427,9 +431,9 @@ const answers = async (what, n) => {
     const lookAgain = () => js(`document.dispatchEvent(new Event('claudedone'))`);
     await say('Pak #9 even op');
     await until('Kim sees the issue that you give to Claude in the chat', async () => (await kimSees()) === '9 main');
-    await until('and it is in the timeline', async () => { await kim.sync(); return kim.do('teamTalk', { repo: 'Team/gedeeld' }).some((x) => x.kind === 'event' && x.text === 'start' && x.number === 9) && (await js(`document.querySelector('.tg-event')?.textContent.includes('begon aan #9')`)); });
+    await until('and it is in the timeline', async () => { await kim.sync(); return kim.do('teamTalk', { repo: 'Team/gedeeld' }).some((x) => x.kind === 'event' && x.text === 'start' && x.number === 9) && (await js(`[...document.querySelectorAll('.tg-event')].some((x) => x.textContent.includes('Jij hebt #9 opgepakt'))`)); });
     await fetch(fs.readFileSync(path.join(bin, 'gedeeld.url'), 'utf8'), { method: 'POST', body: JSON.stringify({ hook_event_name: 'PostToolUse', session_id: 's', tool_name: 'Bash', tool_input: { command: 'gh pr create --fill' }, tool_response: { stdout: 'https://github.com/Team/gedeeld/pull/30' } }) });
-    await until('a pull request too', () => js(`[...document.querySelectorAll('.tg-event')].some((x) => x.textContent.includes('zette #30 klaar'))`));
+    await until('a pull request too', () => js(`[...document.querySelectorAll('.tg-event')].some((x) => x.textContent.includes('Jij hebt PR #30 klaargezet'))`));
     gitIn('switch', '-c', 'inlogscherm');
     await lookAgain();
     await until('also on the branch he makes for it', async () => (await kimSees()) === '9 inlogscherm');
@@ -438,7 +442,8 @@ const answers = async (what, n) => {
     await until('and no longer when you are back', async () => (await kimSees()) === 'null main');
     await kim.do('teamStatus', { id: kimsTeam, projects: [{ repo: 'Team/gedeeld', branch: '7-inloggen', issue: 7, title: 'Inloggen', files: ['a.txt', 'app/Login.php'], claude: 'waiting' }] });
     await js(`api.friends('watch', { id: 'x', focused: true })`);
-    await until('you see what Kim does, and the same file', () => js(`(() => { const t = document.querySelector('#together').innerText; return ['Kim', '#7 Inloggen', '7-inloggen', 'wacht op antwoord', 'allebei in dit bestand', 'Login.php'].every((x) => t.includes(x)) && document.querySelector('#cnt-together.warn')?.textContent === '1' && [...document.querySelectorAll('.tree-group small')].some((x) => x.textContent.includes('🟢 1')); })()`));
+    await until('you see what Kim does, and the same file', () => js(`(() => { const t = document.querySelector('#together').innerText; return ['Kim', '#7 Inloggen', 'is vragen aan het beantwoorden', 'allebei in dit bestand', 'a.txt', 'Jij bent bezig'].every((x) => t.includes(x)) && document.querySelector('.tg-card details').textContent.includes('Login.php') && document.querySelector('#cnt-together.warn')?.textContent === '1' && [...document.querySelectorAll('.tree-group small')].some((x) => x.textContent.includes('🟢 1')); })()`));
+    if (!built) await until('the feed has what happened on GitHub too, once', () => js(`(() => { const t = [...document.querySelectorAll('.tg-event')].map((x) => x.textContent); const ok = t.some((x) => /#29 Snellere start van kim is gemerged/i.test(x)) && t.some((x) => /kim heeft PR #29/i.test(x)) && t.filter((x) => x.includes('#30')).length === 1; if (!ok) throw new Error(t.join(' | ')); return true; })()`));
     if (!(await fileHook()).includes('Kim')) throw new Error('Claude does not hear it');
     if (await fileHook()) throw new Error('Claude hears it twice');
     await js(`document.querySelector('#friends').style.visibility = 'hidden'`);
@@ -548,49 +553,6 @@ const answers = async (what, n) => {
     await js(`document.querySelector('#friends').style.visibility = 'hidden'; document.querySelector('.tg-talk').scrollTop = 1e6`);
     await keep('smoke-picture.png');
     await js(`document.querySelector('#friends').style.visibility = ''`);
-    // watching along: Kim with you, and you with Kim
-    chatServer.live = `ws://127.0.0.1:${PORT + 1}`;
-    await kim.sync();
-    await js(`api.friends('watch', { id: 'x', focused: true })`);
-    await until('both are connected again', () => chatServer.sockets.filter((x) => x.channel).length === 2);
-    const seen = [];
-    let kimAsked = null;
-    let kimWatch = {};
-    const kw = require('../lib/watch').watch({ send: (d) => kim.friends.whisper(d), teams: () => kim.friends.actions.state().teams, dirOf: () => bin, onChange: (x) => { kimWatch = x; }, onItems: (_s, items) => seen.push(...items), onAsk: (x) => { kimAsked = x; } });
-    kim.onLive = (m) => kw.hear(m);
-    const you = kim.state.teams[0].work.find((x) => !x.me);
-    if (!you?.watch) throw new Error('Kim does not see that you can be watched');
-    await kw.ask({ team: kimsTeam, member: you.member, key: you.key, username: 'Mees', repo: 'Team/gedeeld' });
-    await until('Kim asks to watch along', () => js(`!document.querySelector('#watch-bar').hidden && document.querySelector('#watch-bar').textContent.includes('Kim wil meekijken met je Claude in gedeeld')`));
-    await js(`document.querySelector('#friends').style.visibility = 'hidden'`);
-    await keep('smoke-watch-ask.png');
-    await js(`document.querySelector('#friends').style.visibility = ''; document.querySelector('#watch-bar .primary').click()`);
-    await until('you see that Kim watches', () => js(`document.querySelector('#watch-bar .on')?.textContent.includes('Kim kijkt mee')`));
-    await until('Kim may watch', () => kimWatch.watching?.[0]?.state === 'on');
-    await fetch(fs.readFileSync(path.join(bin, 'gedeeld.url'), 'utf8'), { method: 'POST', body: JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: 's', prompt: 'maak de knop recht' }) });
-    await until('and sees what you ask', () => seen.some((x) => x.k === 'you' && x.text === 'maak de knop recht'));
-    await js(`document.querySelector('#watch-bar button').click()`);
-    await until('you stop it', async () => (await js(`document.querySelector('#watch-bar').hidden`)) && !kimWatch.watching.length);
-    await kim.do('teamStatus', { id: kimsTeam, projects: [{ repo: 'Team/gedeeld', branch: '7-inloggen', issue: 7, title: 'Inloggen', files: ['a.txt'], claude: 'busy', watch: true }] });
-    await js(`api.friends('watch', { id: 'x', focused: true })`);
-    await until('you can ask Kim too', () => js(`!!document.querySelector('.tg-watch')`));
-    await js(`document.querySelector('.tg-watch').click()`);
-    await until('Kim is asked', async () => !!kimAsked && (await js(`document.querySelector('.tg-watch').textContent.includes('Gevraagd')`)));
-    await kw.answer({ sid: kimAsked.sid, yes: true });
-    await until('you watch along', () => js(`!!document.querySelector('.w-live') && !document.querySelector('.tg-ask')`));
-    for (const e of [{ hook_event_name: 'UserPromptSubmit', prompt: 'Maak de inlogpagina af, met een foutmelding bij een verkeerd wachtwoord' }, { hook_event_name: 'PreToolUse', tool_use_id: 'r1', tool_name: 'Read', tool_input: { file_path: path.join(bin, 'app/Login.php') } }, { hook_event_name: 'PostToolUse', tool_use_id: 'r1' }, { hook_event_name: 'PreToolUse', tool_use_id: 'e1', tool_name: 'Edit', tool_input: { file_path: path.join(bin, 'app/Login.php'), old_string: '    return false;', new_string: "    return back()->withErrors(['email' => 'Dit klopt niet.']);" } }, { hook_event_name: 'PostToolUse', tool_use_id: 'e1' }, { hook_event_name: 'PreToolUse', tool_use_id: 'b1', tool_name: 'Bash', tool_input: { command: 'php artisan test --filter=Login', description: 'Test het inloggen' } }, { hook_event_name: 'PostToolUseFailure', tool_use_id: 'b1' }, { hook_event_name: 'Stop', last_assistant_message: 'De foutmelding werkt, maar één test faalt nog.' }]) kw.event(bin, e);
-    await until('live, with the lines that change', () => js(`document.querySelector('.w-diff .add')?.textContent.includes('withErrors') && document.querySelectorAll('.w-row.ok').length === 2 && document.querySelectorAll('.w-row.bad').length === 1 && !!document.querySelector('.w-done')`));
-    await js(`document.querySelector('#friends').style.visibility = 'hidden'`);
-    await keep('smoke-watch.png');
-    await js(`document.querySelector('#friends').style.visibility = ''`);
-    kw.stop({ sid: kimAsked.sid });
-    await until('Kim stops it', () => js(`document.querySelector('.watch-top').textContent.includes('Kim is gestopt met delen')`));
-    await js(`document.querySelector('.watch-top button').click()`);
-    await until('and you are back in the chat', () => js(`!!document.querySelector('.tg-ask') && !document.querySelector('.w-feed')`));
-    kw.close();
-    chatServer.live = false;
-    await kim.sync();
-    await js(`api.friends('watch', { id: 'x', focused: true })`);
     // in a narrow panel, with long names, everything stays in view
     await kim.do('teamStatus', { id: kimsTeam, projects: [{ repo: 'Team/gedeeld', branch: 'feature/een-hele-lange-branch-zonder-spaties-want-die-bestaan-ook', issue: 7, title: 'Een lange titel van een issue die nooit op een regel past', files: ['a.txt', 'app/Http/Controllers/Auth/EenHeleLangeBestandsnaamController.php'], claude: 'waiting' }] });
     await kim.do('teamSay', { id: kimsTeam, repo: 'Team/gedeeld', kind: 'chat', text: 'https://example.com/' + 'lang'.repeat(40) });

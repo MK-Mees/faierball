@@ -13,7 +13,6 @@ const friends = require('./lib/friends');
 const tokens = require('./lib/tokens');
 const repos = require('./lib/repos');
 const counter = require('./lib/counter');
-const { watch } = require('./lib/watch');
 const macUpdate = require('./lib/mac-update');
 const preview = require('./lib/preview');
 const gitInfo = require('./lib/git');
@@ -255,26 +254,6 @@ function onFriendOnline({ id, username }) {
   if (win.isFocused()) win.webContents.send('friends:popup', id, 'online');
   else if (!toasts.has('friend ' + id)) friendToast(id, tr('🟢 {name} is online', { name: username }), tr('Click to say hello.'), true); // a message is more important
 }
-// ---------- Watching along with someone's Claude ----------
-const toPage = (...a) => { if (win && !win.isDestroyed()) win.webContents.send(...a); };
-const watching = watch({
-  send: (x) => friends.whisper(x),
-  teams: () => friends.actions.state().teams,
-  dirOf: (repo) => dirOf(repo),
-  onChange: (s) => toPage('watch', s),
-  onItems: (sid, items) => toPage('watch:items', sid, items),
-  onEnd: (x) => toPage('watch:end', x),
-  onAsk: ({ sid, username, repo }) => {
-    if (!win || win.isDestroyed() || win.isFocused()) return;
-    win.flashFrame(true);
-    if (settings.notify) friendToast(sid, tr('👁 {name} wants to watch along', { name: username }), tr('In {project}. You decide in fAIerball.', { project: repo.split('/')[1] }), false, () => {});
-  },
-});
-ipcMain.handle('watch', (_e, action, data) => {
-  if (!['ask', 'answer', 'stop', 'state'].includes(action)) throw new Error('Unknown action');
-  return watching[action](data || {});
-});
-app.on('before-quit', () => watching.stopAll());
 function onTeamInvite({ id }) {
   if (!win || win.isDestroyed() || !settings.notify) return;
   if (win.isFocused()) { win.webContents.send('teams:invite', false); return; }
@@ -611,6 +590,23 @@ async function hubActivity(repo, since) {
     'Pull requests:', ...pulls.filter((p) => Date.parse(p.updated_at) > since).map((p) => `#${p.number} ${p.title} by @${p.user?.login}, ${p.merged_at ? 'merged ' + at(p.merged_at) : p.state} (branch ${p.head.ref})`),
     'Closed issues:', ...issues.filter((i) => !i.pull_request && Date.parse(i.closed_at) > since).map((i) => `#${i.number} ${i.title}`)].join('\n');
 }
+const githubNames = { at: 0, names: new Map() }; // login -> the name of a friend here
+/** Pull requests that were opened or merged on GitHub in the last two weeks, for the feed of the team. */
+ipcMain.handle('team:pulls', async (_e, dir) => {
+  const repo = localRepos.get(dir);
+  if (!repo) return [];
+  const since = Date.now() - 14 * 86400e3;
+  const [{ data }, me] = await Promise.all([ghApi(`repos/${repo}/pulls?state=all&sort=updated&direction=desc&per_page=50`), myLogin().catch(() => '')]);
+  if (Date.now() - githubNames.at > 10 * 60e3) {
+    githubNames.at = Date.now();
+    await Promise.all(friends.actions.state().people.filter((p) => p.status === 'friends').map(async (p) => { const g = (await friends.actions.profile({ id: p.id }).catch(() => null))?.github; if (g) githubNames.names.set(g.toLowerCase(), p.username); }));
+  }
+  return data.flatMap((p) => {
+    const login = p.user?.login || '?';
+    const x = { number: p.number, title: String(p.title).slice(0, 200), username: githubNames.names.get(login.toLowerCase()) || login, me: login === me };
+    return [{ ...x, what: 'pr', at: Date.parse(p.created_at) }, ...(p.merged_at ? [{ ...x, what: 'merged', at: Date.parse(p.merged_at) }] : [])];
+  }).filter((x) => x.at > since);
+});
 async function openIssues(repo) {
   const { data } = await ghApi(`repos/${repo}/issues?state=open&per_page=60&sort=updated`);
   return data.filter((i) => !i.pull_request).map((i) => `#${i.number} ${i.title}${i.labels.length ? ` [${i.labels.map((l) => l.name).join(', ')}]` : ''} (${i.assignees.map((a) => a.login).join(', ') || 'nobody assigned'})`).join('\n');
@@ -743,10 +739,11 @@ ipcMain.handle('gh:merge', async (_e, full, number, { method, sha, deleteBranch 
 });
 
 let meLogin = null;
-ipcMain.handle('gh:me', async () => {
+async function myLogin() {
   if (!meLogin) meLogin = (await ghApi('user')).data.login;
   return meLogin;
-});
+}
+ipcMain.handle('gh:me', myLogin);
 
 ipcMain.handle('shell:open', (_e, url) => {
   if (/^https:\/\//i.test(url)) shell.openExternal(url);
@@ -871,8 +868,8 @@ app.whenReady().then(async () => {
   fixToastShortcut();
   watchRoot();
   account.setup({ file: path.join(app.getPath('userData'), 'account'), crypt: safeStorage, fetch: (url, opts) => net.fetch(url, opts), lang, packaged: app.isPackaged });
-  friends.setup({ dir: app.getPath('userData'), crypt: safeStorage, account, onMessage: onFriendMessage, onOnline: onFriendOnline, onInvite: onTeamInvite, onPost: (team, item) => findRepos().then(() => counter.onPost(team, item)).catch(() => {}), onChange: (s) => { if (win && !win.isDestroyed()) win.webContents.send('friends', s); watching?.check(); }, onLive: (m) => findRepos().then(() => watching?.hear(m)).catch(() => {}) });
-  await claudeHooks.start(app.getPath('userData'), onClaudeStatus, (id, a) => win?.webContents.send('claude:activity', id, a), (e, id) => [newRules(id), teamWarning(e), counter.note(projectDir(sessionDirs.get(id)), id)].filter(Boolean).join('\n'), (id, pull) => { const dir = projectDir(sessionDirs.get(id)); if (dir) win?.webContents.send('team:pull', dir, pull); }, (id, e) => { const dir = watching && projectDir(sessionDirs.get(id)); if (dir) watching.event(dir, e); });
+  friends.setup({ dir: app.getPath('userData'), crypt: safeStorage, account, onMessage: onFriendMessage, onOnline: onFriendOnline, onInvite: onTeamInvite, onPost: (team, item) => findRepos().then(() => counter.onPost(team, item)).catch(() => {}), onChange: (s) => { if (win && !win.isDestroyed()) win.webContents.send('friends', s); } });
+  await claudeHooks.start(app.getPath('userData'), onClaudeStatus, (id, a) => win?.webContents.send('claude:activity', id, a), (e, id) => [newRules(id), teamWarning(e), counter.note(projectDir(sessionDirs.get(id)), id)].filter(Boolean).join('\n'), (id, pull) => { const dir = projectDir(sessionDirs.get(id)); if (dir) win?.webContents.send('team:pull', dir, pull); });
   counter.setup({ dir: app.getPath('userData'), friends: friends.actions, dirOf, repoOf: (dir) => localRepos.get(dir) || null, enabled: counterOn, maybe: counterMaybe, issues: (repo) => openIssues(repo).catch(() => ''), activity: hubActivity, notify: onCounter, workOf: async (dir) => (await gitInfo.work(dir).catch(() => null))?.branch || '' });
   await counter.start();
   await findRepos().catch(() => {});
